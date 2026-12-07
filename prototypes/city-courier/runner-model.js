@@ -128,8 +128,28 @@
       if(pose(g).kind==='run')g.pose=null;
     }
   }
+  // A lost run continues from the very spot with new lives (the VK rewarded
+  // advert). It ends paused, so the player resumes it deliberately. Delays are
+  // counted from the lives a checkpoint keeps, so a restored run says the same.
+  // Vehicles alongside are marked passed and the usual shield covers the restart.
+  function revive(g,lives){
+    if(g.status!=='lost'||!Number.isInteger(lives)||lives<1)return false;
+    const at=g.distance,obstacles=g.program.obstacles;
+    g.lives=Math.min(MAX_LIVES,lives);g.hits=MAX_LIVES-g.lives;g.pose=null;g.xLane=g.lane;
+    g.shieldUntil=g.elapsed+1.1;g.noticeKind='';g.notice='';g.noticeUntil=g.elapsed;
+    g.checked=obstacles.filter(h=>h.at<=at).length;
+    g.activeVehicles=obstacles.filter(h=>h.length>0&&h.at<=at&&h.at+h.length>at).map(hazard=>({hazard,struck:true}));
+    g.status='play';
+    // A loss on the very step that reached a pickup point still owes its handoff.
+    while(g.streetIndex<g.program.streets.length&&g.distance>=g.program.streets[g.streetIndex].end){
+      const street=g.program.streets[g.streetIndex++];g.completedCost+=street.cost;
+      if(street.stop!==null&&street.stop!==undefined){g.distance=street.end;g.handoff={stop:street.stop,elapsed:0,duration:HANDOFF_DURATION,streetIndex:street.index};g.status='handoff';break;}
+    }
+    pause(g);
+    return true;
+  }
   function currentStreet(g){return g.program.streets[Math.min(g.streetIndex,g.program.streets.length-1)];}
   function currentLeg(g){const legs=g.program.legs;return legs?.[Math.min(g.delivered.length,legs.length-1)]||currentStreet(g);}
-  const api=Object.freeze({SPEED,SPEED_FACTORS,DENSITY,VEHICLES,LONG_SECONDS,HANDOFF_DURATION,MAX_LIVES,MAX_STREETS,KINDS,compile,create,start,pause,command,pose,advance,currentStreet,currentLeg,speed,factor,noticeText});
+  const api=Object.freeze({SPEED,SPEED_FACTORS,DENSITY,VEHICLES,LONG_SECONDS,HANDOFF_DURATION,MAX_LIVES,MAX_STREETS,KINDS,compile,create,start,pause,revive,command,pose,advance,currentStreet,currentLeg,speed,factor,noticeText});
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.CourierRunner=api;
 })(globalThis);

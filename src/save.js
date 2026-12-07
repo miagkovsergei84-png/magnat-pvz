@@ -4,6 +4,9 @@ globalThis.PptSave = (() => {
   const key = 'ppt-save-working-v1';
   const networkKey = 'ppt-network-save-v2';
   const stagingKey = 'ppt-network-save-v2-staging';
+  // No real game reaches a billion; larger values only come from edited saves (RuStore check 04.12.2026).
+  const MAX_CASH = 1e9;
+  const validCash = cash => typeof cash === 'number' && Number.isFinite(cash) && Math.abs(cash) <= MAX_CASH;
   function validateBranch(state) {
     const dense = array => Array.isArray(array) && Array.from({length:array.length}, (_, i) => i in array).every(Boolean);
     if (!state || typeof state !== 'object' || Array.isArray(state) || !Number.isInteger(state.day) || state.day < 1)
@@ -55,8 +58,7 @@ globalThis.PptSave = (() => {
   function parse(raw) {
     const value = JSON.parse(raw);
     if (!value || typeof value !== 'object' || Array.isArray(value) ||
-        !Number.isInteger(value.day) || value.day < 1 ||
-        typeof value.cash !== 'number' || !Number.isFinite(value.cash)) {
+        !Number.isInteger(value.day) || value.day < 1 || !validCash(value.cash)) {
       throw new Error('Invalid pickup point save');
     }
     return validateBranch(value);
@@ -127,7 +129,7 @@ globalThis.PptSave = (() => {
     return decode(graph.root);
   }
   function validateNetwork(value) {
-    if (!value || typeof value !== 'object' || value.version !== 1 || !Number.isFinite(value.cash) || !Array.isArray(value.branches) || value.branches.length < 1 || value.branches.length > 2)
+    if (!value || typeof value !== 'object' || value.version !== 1 || !validCash(value.cash) || !Array.isArray(value.branches) || value.branches.length < 1 || value.branches.length > 2)
       throw new Error('Invalid network save');
     if ('villageHome' in value) PptVillageHome.validate(value.villageHome);
     if ('townHome' in value) {
@@ -138,10 +140,8 @@ globalThis.PptSave = (() => {
     }
     if ('cityCourier' in value) {
       const task=value.cityCourier;
-      if(value.campaign?.chapter!=='city'||!task||typeof task!=='object'||Array.isArray(task)||typeof task.complete!=='boolean'||
-        Object.keys(task).some(k=>!['complete','checkpoint'].includes(k))||
-        (task.complete&&Object.hasOwn(task,'checkpoint'))||(!task.complete&&!Object.hasOwn(task,'checkpoint')))
-        throw new Error('Invalid city delivery progress');
+      if(value.campaign?.chapter!=='city')throw new Error('Invalid city delivery progress');
+      PptCampaign.assertCityJob(value.campaign,'courier',task);
       if(!task.complete&&task.checkpoint!==null){
         if(!globalThis.CourierCheckpoint)throw new Error('City delivery rules unavailable');
         CourierCheckpoint.validate(task.checkpoint);
@@ -149,13 +149,14 @@ globalThis.PptSave = (() => {
     }
     if ('cityMatchThree' in value) {
       const task=value.cityMatchThree;
-      if(value.campaign?.chapter!=='city'||value.campaign.status!=='complete'||!task||typeof task!=='object'||Array.isArray(task)||typeof task.complete!=='boolean'||
-        Object.keys(task).some(k=>!['complete','checkpoint'].includes(k))||
-        (task.complete&&Object.hasOwn(task,'checkpoint'))||(!task.complete&&!Object.hasOwn(task,'checkpoint')))
+      if(value.campaign?.chapter!=='city'||value.campaign.status!=='complete'&&value.campaign.cityProgress?.centerIntroSeen!==true)
         throw new Error('Invalid city sorting progress');
+      PptCampaign.assertCityJob(value.campaign,'sorting',task);
       if(!task.complete&&task.checkpoint!==null){
         if(!globalThis.PptMatchThreeCheckpoint)throw new Error('City sorting rules unavailable');
-        PptMatchThreeCheckpoint.validate(task.checkpoint);
+        const repeat=PptCampaign.sortingRepeatLevel(task.round);
+        if(repeat===null)PptMatchThreeCheckpoint.validate(task.checkpoint);
+        else PptMatchThreeCheckpoint.transition(null,task.checkpoint,repeat);
       }
     }
     if ('villageOfferDay' in value && (!Number.isSafeInteger(value.villageOfferDay)||value.villageOfferDay<5)) throw new Error('Invalid house offer date');
@@ -192,19 +193,21 @@ globalThis.PptSave = (() => {
       if(p.type==='cityCourier'&&(value.campaign.chapter!=='city'||value.campaign.status!=='active'||!value.cityCourier||value.cityCourier.complete||
         value.campaign.shifts<1||value.activeId!==1||value.branches.some(branch=>branch.status==='play')))
         throw new Error('Invalid city delivery presentation');
-      if(p.type==='scene'&&['city_courier_intro','city_courier_done'].includes(p.id)&&(value.campaign.chapter!=='city'||value.campaign.status!=='active'||
-        !value.cityCourier||value.cityCourier.complete!==(p.id==='city_courier_done')))
-        throw new Error('Invalid city delivery scene');
-      if(p.type==='cityMatchThree'&&(value.campaign.chapter!=='city'||value.campaign.status!=='complete'||!value.cityMatchThree||value.cityMatchThree.complete||
+      if(p.type==='cityMatchThree'&&(value.campaign.chapter!=='city'||!value.cityMatchThree||value.cityMatchThree.complete||
         value.activeId!==1||value.branches.some(branch=>branch.status==='play')))
         throw new Error('Invalid city sorting presentation');
-      if(p.type==='scene'&&['city_sorting_intro','city_sorting_done'].includes(p.id)&&(value.campaign.chapter!=='city'||value.campaign.status!=='complete'||
-        !value.cityMatchThree||value.cityMatchThree.complete!==(p.id==='city_sorting_done')))
-        throw new Error('Invalid city sorting scene');
+      // Talks before and after a city task belong to the place and the state of that task.
+      const job=p.type==='scene'?PptCampaign.cityJobOfScene(p.id):null;
+      if(job){
+        const task=job.kind==='courier'?value.cityCourier:value.cityMatchThree;
+        if(value.campaign.chapter!=='city'||value.campaign.status!==(job.departure?'complete':'active')||!task||task.complete!==job.done||
+          job.repeat&&!(task.round>=(job.done?2:1)))
+          throw new Error(job.kind==='courier'?'Invalid city delivery scene':'Invalid city sorting scene');
+      }
       // Legacy saves without a sorting record may still carry a city choose
       // screen; the runtime migrates it to the finale. New incomplete sorting
       // saves cannot present an employee choice before the required task.
-      if(p.type==='choose'&&value.campaign.chapter==='city'&&value.campaign.status==='complete'&&value.cityMatchThree&&!value.cityMatchThree.complete)
+      if(p.type==='choose'&&value.campaign.chapter==='city'&&value.campaign.status==='complete'&&value.cityMatchThree&&!PptCampaign.cityJobDone(value.cityMatchThree))
         throw new Error('City sorting is not complete');
       if(p.type==='villageInstall'&&(value.campaign.chapter!=='village'||!value.villageHome?.cleared||!Number.isInteger(p.level)||
         p.level<1||p.level>5||p.level!==value.villageHome.choices.length))throw new Error('Invalid village installation');

@@ -115,7 +115,8 @@ globalThis.PptPostgameUI = (() => {
         '</span><span class="campaignGoal__copy"><b>' + escape(goalText(lang, goal)) + '</b><small>' + escape(detail) + '</small></span></li>';
     }).join('');
   }
-  function brief({lang = 'en', location, level, levels = [], goals = [], team = [], hireLabel = '', locked = [], rule = {}, bonusCap = ''} = {}) {
+  // `radio` is the caller's ready-made radio picker (trusted markup from main.js); `ready` false keeps the start closed.
+  function brief({lang = 'en', location, level, levels = [], goals = [], team = [], hireLabel = '', locked = [], rule = {}, bonusCap = '', radio = '', ready = true} = {}) {
     const w = locale(lang);
     const choices = levels.map(id => button('awayLevel', escape(w.levels[id] || id), id === level ? 'primary' : 'secondary', id, ' aria-pressed="' + (id === level) + '"')).join('');
     return '<section class="campaignScreen postgame" aria-labelledby="postgame-title"><button type="button" class="postgameBack" data-a="awayReplan">‹ ' + escape(w.changePlace) + '</button><p class="tag">' + escape(w.away) + '</p><h2 id="postgame-title">' + escape(placeName(lang, location)) + '</h2>' +
@@ -123,8 +124,8 @@ globalThis.PptPostgameUI = (() => {
       '<h3>' + escape(w.team) + '</h3><p>' + escape(team.length ? team.join(' · ') : w.teamNone) + '</p>' +
       '<div class="postgameLevels">' + button('awayShop',escape(w.shop),'secondary') + (hireLabel ? button('awayTeam',escape(hireLabel),'secondary') : '') + '</div>' +
       '<h3>' + escape(w.level) + '</h3><div class="postgameLevels" role="group" aria-label="' + escape(w.level) + '">' + choices + '</div>' +
-      '<h3>' + escape(w.goals) + '</h3><ul class="campaignGoals">' + goalItems(lang, goals, null) + '</ul>' +
-      '<div class="campaignActions">' + button('start', escape(w.start)) + button('awayAbortYes', escape(w.toCapital), 'secondary') + '</div>' +
+      '<h3>' + escape(w.goals) + '</h3><ul class="campaignGoals">' + goalItems(lang, goals, null) + '</ul>' + radio +
+      '<div class="campaignActions">' + button('start', escape(w.start), 'primary', undefined, ready ? '' : ' disabled') + button('awayAbortYes', escape(w.toCapital), 'secondary') + '</div>' +
       '<p class="postgameNote">' + escape(fill(w.rewardNote, [w.point(rule.points || 0), Math.round((rule.share || 0) * 100), bonusCap])) + '</p>' +
       '<p class="postgameNote">' + escape(w.kit) + '</p>' +
       (locked.length ? '<p class="postgameNote">' + escape(w.locked + ': ' + locked.join(', ') + '.') + '</p>' : '') +

@@ -24,6 +24,20 @@
 .campaignGoal--done .campaignGoal__mark{color:#75e6af}
 .campaignGoal__copy{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
 .campaignGoal__copy b{font-size:14px;line-height:1.3}.campaignGoal__copy small{font-size:13px;color:#d2dfe8;line-height:1.3}
+.campaignGoalHint{margin:4px 0 0;font-size:13px;line-height:1.4;color:#ffe1b0}
+.campaignNextStep,.teamRoleGuide{padding:10px;border:1px solid #cd964c;border-radius:9px;background:#353026;text-align:left;overflow-wrap:anywhere}
+.campaignNextStep{font-size:14px}
+.teamRoleGuide{margin:8px 0 12px;font-size:13px;line-height:1.4;color:#f5f7fb}
+.teamRoleGuide p{margin:6px 0}.teamRoleGuide ol{padding-left:22px;margin:8px 0}.teamRoleGuide li{margin:5px 0}
+.teamRoleGuide summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;color:#ffe1b0;font-weight:700}
+.teamRoleGuide .campaignButton{width:100%;font-size:13px;min-height:44px}
+.roles .rbtn{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.candidateRoles{min-width:0;margin:2px 0;padding:7px;border:1px solid var(--accent);border-radius:8px}
+.candidateRoles legend{padding:0 4px;font-size:12px;font-weight:800;color:var(--ink)}
+.candidateRoles .roles{flex-wrap:wrap}
+.candidateRoles .rbtn{flex:1 1 auto;white-space:nowrap;overflow-wrap:normal}
+.candidateRoleDescription{display:block;min-height:2.7em;margin-top:6px}
+.roles .roleSuggested{outline:3px solid #62e7ff;outline-offset:2px}
 .campaignActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .campaignButton{min-height:46px;flex:1 1 180px;border:0;border-radius:10px;padding:10px 14px;background:#ff9b2f;color:#191c20;font:800 15px var(--body,system-ui,sans-serif);cursor:pointer;line-height:1.2}
 .campaignButton--secondary{background:#3b4b58;color:#fff}.campaignButton--choice{width:100%;text-align:left;background:#2d4d61;color:#fff;border:1px solid #6caac8}
@@ -38,6 +52,8 @@
 .journeyGuideTeam .guideNarratorPortrait{width:34px;height:34px}
 .journeyGuideTeam .guidePanel p{font-size:13px;line-height:1.3}
 .journeyGuideTeam .scard{gap:3px;padding:6px}
+.journeyGuideTeam .candidateRoles .rbtn:disabled{display:none}
+.journeyGuideTeam .candidateRoleDescription{display:none}
 .campaignChoice__list{margin-top:14px}.campaignChoice__empty{padding:10px;border-radius:8px;background:#28333d}
 /* Story scenes intentionally cover the device rather than being squeezed into
    the game board. All controls are real buttons and respect safe areas. */
@@ -77,6 +93,7 @@ body[data-wallpaper-season="winter"] .campaignDialogue__scene--city-center{backg
 .campaignDialogue__speaker{flex:none;display:inline-block;color:#a1e9ff;font:900 clamp(18px,calc(1vw + 1.55vh),28px)/1.2 var(--body,system-ui,sans-serif);letter-spacing:.01em}
 .campaignDialogue .campaignDialogue__text{white-space:pre-line;min-height:2.7em;max-width:75ch;overflow-y:auto;overscroll-behavior:contain;font:700 clamp(18px,calc(1.05vw + 1.7vh),30px)/1.38 var(--body,system-ui,sans-serif);letter-spacing:.005em;color:#fff;margin:8px 0 12px}
 .campaignDialogue__actions{flex:none;display:flex;justify-content:flex-end;margin-top:auto;padding-bottom:4px}
+.campaignDialogue__reward{align-self:center;margin-right:auto;padding:5px 10px;border:1px solid #ffd36e;border-radius:999px;background:#3b2f12e6;color:#ffe9a8;font-weight:800;font-size:14px;line-height:1.1;white-space:nowrap}
 .campaignDialogue .campaignButton--next{flex:0 0 auto;position:relative;min-width:120px;width:auto;min-height:48px;padding:10px 30px 10px 18px;border:2px solid #ffd771;border-radius:14px;background:linear-gradient(#ffc94d,#f18413);color:#34200c;box-shadow:0 5px 0 #9e4800,0 7px 10px #07131e66;font:900 16px var(--body,system-ui,sans-serif);transition:transform .08s,box-shadow .08s}
 .campaignDialogue .campaignButton--next::after{content:'›';position:absolute;right:10px;top:50%;transform:translateY(-53%);font-size:24px;line-height:1}
 .campaignDialogue .campaignButton--next:active{transform:translateY(4px);box-shadow:0 1px 0 #9e4800,0 3px 5px #07131e66}

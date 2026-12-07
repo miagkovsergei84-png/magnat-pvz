@@ -45,6 +45,9 @@ let S=fresh(),hasSave=false,NETWORK=null,branchRuntime=null;
 // An away shift runs in a temporary network that is never saved. The capital
 // network owns travel purchases and receives the settled reward and staff experience.
 let awayHome=null,awayLevel='normal';
+// A candidate's chosen job belongs to this screen, not the saved employee list.
+// The hire transaction applies it together with the wage and new team member.
+const candidateRoles=new WeakMap();
 const AWAY_DAY=12;
 // loadBroken: the stored save itself could not be read at startup (as opposed
 // to a failed write or a failed frame, where the save on disk is good).
@@ -88,8 +91,9 @@ function save(){
   if(savesLocked||loadFailed||!NETWORK||!branchRuntime)return false;
   if(NETWORK.away)return true;
   branchRuntime.capture();
-  try{PptSave.writeNetwork(campaignStorage(),NETWORK);hasSave=true;$('saveNotice').hidden=true;commitContractFx();try{vkRuntime?.noteSave();}catch{}return true;}
-  catch(e){console.error('Save failed:',e);if(e.saveUncertain){loadFailed=true;showStorageError();}saveNoticeKey=e.saveUncertain?'cancelExpansionUncertain':'saveFailed';$('saveNotice').textContent=t(saveNoticeKey);$('saveNotice').hidden=false;return false;}
+  try{PptSave.writeNetwork(campaignStorage(),NETWORK);hasSave=true;$('saveNotice').hidden=true;commitContractFx();try{vkRuntime?.noteSave();}catch{}
+    telemetryRecord('save_result',()=>({ok:true,state:telemetryState()}));return true;}
+  catch(e){telemetryRecord('save_result',()=>({ok:false,uncertain:!!e.saveUncertain,state:telemetryState()}));console.error('Save failed:',e);if(e.saveUncertain){loadFailed=true;showStorageError();}saveNoticeKey=e.saveUncertain?'cancelExpansionUncertain':'saveFailed';$('saveNotice').textContent=t(saveNoticeKey);$('saveNotice').hidden=false;return false;}
 }
 // Equipment bought in older saves is retained. A live robot may finish its
 // shift; an old locker remains accessible until its saved parcels are cleared.
@@ -111,12 +115,55 @@ function perksHome(){return globalThis.PptVillagePerks&&typeof activeVillageHome
 function housePerk(level,style){return perksHome()?.choices?.[level-1]===style;}
 function activeTownHome(){return !NETWORK?.away&&NETWORK?.campaign?.chapter==='town'&&branchRuntime?.current()?.id===1?NETWORK.townHome:null;}
 function townPerk(level,style){return globalThis.PptTownRenovation?.has(activeTownHome(),level,style)===true;}
+// The radio from the village house (owner, 26.11.2026). Once it is bought, no shift starts before the player tunes it:
+// upbeat or calm music of the current place, or radio off (the usual shift music). A pick lasts one shift:
+// villageHome.radioShift names the chapter and the first point's day it was made for; an away trip keeps its pick on
+// NETWORK.away, which never reaches the storage. The house perks of the two stations still work only in the village.
+const RADIO_CHOICES=Object.freeze(['speed','patience','off']);
+function radioHome(){return (NETWORK?.away?awayHome:NETWORK)?.villageHome||null;}
+function radioOwned(){const home=radioHome();return !!home?.cleared&&home.choices?.[3]==='cozy';}
+function radioShiftKey(){
+  const first=NETWORK?.branches?.find(branch=>branch.id===1);
+  const day=first&&branchRuntime?.current?.()!==first?first.state?.day:S.day;
+  return (NETWORK?.campaign?.chapter||'free')+':'+day;
+}
+function radioChoice(){
+  if(!radioOwned())return null;
+  if(NETWORK.away)return RADIO_CHOICES.includes(NETWORK.away.radio)?NETWORK.away.radio:null;
+  const home=NETWORK.villageHome;
+  return home.radioShift===radioShiftKey()&&RADIO_CHOICES.includes(home.radio)?home.radio:null;
+}
+function radioPending(){return radioOwned()&&!radioChoice();}
+function radioScene(){
+  const choice=radioChoice();if(choice!=='speed'&&choice!=='patience')return null;
+  const chapter=NETWORK?.campaign?.chapter,place=['village','town','city','capital'].includes(chapter)?chapter:'capital';
+  return 'radio-'+place+'-'+(choice==='speed'?'upbeat':'calm');
+}
+function radioPanel(){
+  if(!radioOwned())return '';
+  const ru=lang==='ru',choice=radioChoice(),perks=!!activeVillageHome();
+  const items=[['speed',ru?'Бодрая':'Upbeat',perks?(ru?'Герой ходит на 10% быстрее.':'Walk 10% faster.'):(ru?'Музыка этого места.':'Music of this place.')],
+    ['patience',ru?'Спокойная':'Calm',perks?(ru?'Гости ждут на 10% дольше.':'Guests wait 10% longer.'):(ru?'Музыка этого места.':'Music of this place.')],
+    ['off',ru?'Не включать':'Leave it off',ru?'Обычная музыка смены.':'The usual shift music.']];
+  // Until it is tuned, the whole group pulses with the same blue frame as other required choices.
+  return '<div class="cat">'+(ru?'Радио на смену':'Radio for this shift')+'</div><div class="radioPicks" role="group" aria-label="'+(ru?'Радио на смену':'Radio for this shift')+'"'+(choice?'':' data-guide-highlight="true"')+' style="display:grid;gap:6px;border-radius:10px">'+
+    items.map(([value,title,note])=>'<button type="button" class="pick'+(choice===value?' on':'')+'" data-a="radio" data-v="'+value+'" aria-pressed="'+(choice===value)+'"><b>'+title+'</b><small>'+note+'</small></button>').join('')+'</div>';
+}
+function radioPick(value){
+  if(!RADIO_CHOICES.includes(value)||!radioOwned()||mode!=='brief'||loadFailed||externallyPaused())return false;
+  if(NETWORK.away){NETWORK.away.radio=value;showAwayBrief();return true;}
+  const key=radioShiftKey();
+  // campaignCommit saves the pick with the rest of the network and presents the briefing again.
+  if(NETWORK.campaign)return campaignCommit(candidate=>{candidate.villageHome.radio=value;candidate.villageHome.radioShift=key;});
+  NETWORK.villageHome.radio=value;NETWORK.villageHome.radioShift=key;save();showBrief();return true;
+}
 function housePowerOff(){return (G?.houseFaultUntil||0)>(G?.clock||0);}
 const stars=()=>Math.min(5,S.reviews.reduce((a,b)=>a+b,0)/S.reviews.length+(perksHome()?PptVillagePerks.rating(perksHome(),S.day,S.ev):0));
 // City starts with a smaller audience; the first story blogger visit removes
 // that reduction. The multiplier is an explicit provisional balance value.
 const flow=()=>Math.max(.6,Math.min(1.3,.6+(stars()-1)/4*.7))*(NETWORK?.campaign?.chapter==='city'&&!NETWORK.campaign.cityProgress.bloggerVisited ? .7 : 1)*(perksHome()&&!perksHome().choices[4]?0.85:1);
 const comfort=()=>(lv('cooler')?.92:1)*(lv('coffee')?.85:1)*(lv('tv')?.8:1);
+const lanePatienceRate=(win,cm)=>cm*(G.win[win]?.s?.trait==='chatty'?.7:1);
 const nWin=()=>lv('warehouse')?5:4;
 const winX=i=>(i+.5)*W/nWin();
 const aiWin=()=>lv('ai')?nWin()-1:-1;
@@ -167,11 +214,31 @@ function pickEvent(d){if(d===5)return'chaos';if(d%7===0)return HOLIDAYS[(d/7-1)%
 
 // ---------- runtime ----------
 let mode='brief',G=null,paused=false,sumData=null,lockerSettlementDirty=false;
+// Observational only: telemetry is outside the saved model and must never stop a shift.
+const telemetry=(()=>{try{return globalThis.PptTelemetry?.create({bridge:globalThis.PptLocalLog});}catch{return null;}})();
+function telemetryCall(method,...args){try{if(telemetry?.enabled)return telemetry[method](...args);}catch{}return null;}
+function telemetryState(){
+  const c=NETWORK?.campaign;
+  return {chapter:c?.chapter||'sandbox',campaignStatus:c?.status||null,campaignShifts:c?.shifts||0,
+    district:c?.cityProgress?.district||null,branch:branchRuntime?.current()?.id||1,activeBranch:NETWORK?.activeId,
+    day:S.day,calendarDay:calendarDay(),mode,menu:menuOpen,paused:networkPaused||paused||externallyPaused(),
+    practice:!!globalThis.PptDebugSession?.storage,away:NETWORK?.away?.location||null,postgame:!!NETWORK?.postgame,
+    cash:S.cash,rating:stars(),up:{...S.up},staff:S.staff.map(x=>({id:x.id,role:x.role,level:x.lvl,speed:x.spd,accuracy:x.acc,trait:x.trait,wage:wage(x)})),
+    event:S.ev||G?.ev||null,card:S.card||null,goal:G?.cfg?.goal||null,stats:G?.st?{...G.st}:null,
+    house:NETWORK?.villageHome?{choices:NETWORK.villageHome.choices,debt:NETWORK.villageHome.debt}:null,
+    town:NETWORK?.townHome?{choices:NETWORK.townHome.choices}:null,
+    scene:NETWORK?.storyPresentation?.type||null,
+    courier:NETWORK?.cityCourier?{round:NETWORK.cityCourier.round,completed:NETWORK.cityCourier.completed}:null,
+    sorting:NETWORK?.cityMatchThree?{round:NETWORK.cityMatchThree.round,completed:NETWORK.cityMatchThree.completed}:null};
+}
+function telemetryRecord(type,data){try{if(telemetry?.enabled)telemetry.record(type,typeof data==='function'?data():data);}catch{}}
+function telemetryStateSafe(){try{return telemetry?.enabled?telemetryState():null;}catch{return null;}}
 // Pure shift configuration shared by the briefing and live runtime. The
 // branch-local day and upgrades are supplied by the current branch state.
 
 function newDay(deferSave=false){
   if(!PptNetwork.readyForFirstShift(branchRuntime.current())){showTeam();return;}
+  const telemetryCashBefore=S.cash;
   if(branchRuntime.current().id===2)PptNetwork.expansionLedger(branchRuntime.current()).started=true;
   // A synchronized start can reach this branch before its brief was opened.
   if(S.evDay!==S.day){S.ev=pickEvent(S.day);S.evDay=S.day;}
@@ -210,7 +277,9 @@ function newDay(deferSave=false){
     w.win=cashHomes[cashierIndex++%cashHomes.length];if(!G.win[w.win])G.win[w.win]=w;
   }}
   for(const w of G.workers){if(w.win!=null){w.x=winX(w.win);w.y=SERVE_Y+4;}}
-  mode='play';paused=false;hideOv();syncHud();drawHands();if(!deferSave)save();
+  mode='play';paused=false;hideOv();syncHud();drawHands();
+  telemetryCall('begin',G,()=>({...telemetryState(),cashBefore:telemetryCashBefore}));
+  if(!deferSave)save();
 }
 function mkWorker(kind,s){
   const w={kind,s,x:60+G.workers.length*40,y:500,st:'idle',cu:null,cell:null,carry:[],tg:null,dest:null,cool:1,win:null,
@@ -313,6 +382,7 @@ function repairRestoredVisitorLooks(network){
 // City saves from the first prototype did not yet have the technology quest
 // or tip schedule. Migrate in memory without charging for an existing AI or
 // interrupting a meeting that was already in progress.
+const CITY_JOB_FIELD=Object.freeze({courier:'cityCourier',sorting:'cityMatchThree'});
 function migrateCityProgress(network){
   const campaign=network?.campaign;if(campaign?.chapter!=='city')return;
   const progress=campaign.cityProgress,branch=network.branches.find(item=>item.id===1),
@@ -322,6 +392,13 @@ function migrateCityProgress(network){
   if(!('aiIntroduced' in progress))progress.aiIntroduced=(aiOwned||meetingSeen)&&pending!=='city_ai_meeting';
   if(!('lastAiTipShift' in progress))progress.lastAiTipShift=progress.aiIntroduced?campaign.shifts:0;
   if(!('nextAiTipIndex' in progress))progress.nextAiTipIndex=0;
+  // Until 25.11.2026 a move waited for an empty locker and kept it closed for new orders.
+  if(branch?.state?.autoLocker?.closing)branch.state.autoLocker.closing=false;
+  // Tasks finished before they could repeat: the pause before the next one starts now.
+  for(const [kind,field] of Object.entries(CITY_JOB_FIELD)){
+    const task=network[field];
+    if(task?.complete&&!('doneAt' in task)){task.round??=1;task.doneAt=PptCampaign.cityJobShifts(campaign,kind);}
+  }
 }
 // The familiar VIP is a story character first introduced in the future city
 // chapter. A VIP already present in a restored shift is left untouched.
@@ -464,7 +541,6 @@ function spawnCust(){
   }
   G.pendingReturn=null;
   if(city&&cu.vip==='blogger'&&!NETWORK.campaign.cityProgress.bloggerVisited)NETWORK.campaign.cityProgress.bloggerVisited=true;
-  if(cu.vip)playerSting(cu.vip);
   if(cu.need.length===1&&toLocker(cu))return true;
   // A small share of later regular orders invites the owner to help. Staff
   // take over after a short wait, so a background branch can never deadlock.
@@ -585,13 +661,15 @@ function routeCustomerOrder(q){
 }
 function tapCustomer(q){
   const p=G.p,sx=winX(q.win);
-  if(!isFront(q)){queueFloat(q,-24,message('fQueue'));return;}
-  if(q.claim&&q.claim!=='p'){queueFloat(q,-24,message('fBusy'),q.claim.color);return;}
+  if(!isFront(q)){customerTapResult('not_front');queueFloat(q,-24,message('fQueue'));return;}
+  if(q.claim&&q.claim!=='p'){customerTapResult('worker_busy');queueFloat(q,-24,message('fBusy'),q.claim.color);return;}
   clearPlayerClaims();
   p.tg=null;
   if(q.ret){if(!canTake(q.ret)&&!townReturnDirect(q.ret)){queueFloat(q,-24,message('fHands'));return;}q.claim='p';p.tg={k:'takeRet',ref:q,x:sx,y:SERVE_Y};return;}
-  routeCustomerOrder(q);
+  const routed=routeCustomerOrder(q);
+  customerTapResult(routed?p.tg.k:p.hands.length>=cap()?'hands_full':'parcel_unavailable');
 }
+function customerTapResult(result){if(activePointerInput)activePointerInput.result=result;telemetryRecord('customer_tap',()=>({result,day:S.day,chapter:NETWORK?.campaign?.chapter,hands:G.p.hands.length,...(activePointerInput?{inputId:activePointerInput.inputId}:{})}));}
 function shareReturn(){
   if(!housePerk(2,'garden')||!PptVillagePerks.neighborReturn(perksHome()))return false;
   S.cash+=2;G.st.revenue+=2;float(W/2,COUNTER_Y-24,lang==='ru'?'Соседям +$2':'Neighbors +$2','#4cd18a');return true;
@@ -695,6 +773,7 @@ function interact(tg){
   const hands=G.p.hands.length,held=G.p.hands[G.p.act],served=G.st.served;
   playerActionActive=audible;playerActionError=false;
   try{interactPlayer(tg);}finally{
+    telemetryCall('action',G,tg.k,telemetryState,false,G.st.served-served);
     if(audible){
       if(G.p.tg)audibleTargets.add(G.p.tg); // The second leg of this live fetch.
       const misplaced=tg.k==='cell'&&held&&G.p.hands.length<hands&&(held.c!==tg.c||held.s!==tg.s);
@@ -926,6 +1005,7 @@ function storyPlayerPose(p,live){
   return {...p,busy:0,x:waypoints[i][0]+(waypoints[i+1][0]-waypoints[i][0])*t,y:waypoints[i][1]+(waypoints[i+1][1]-waypoints[i][1])*t,tg:{k:'story',x:waypoints[i+1][0],y:waypoints[i+1][1]}};
 }
 function update(dt){
+  telemetryCall('tick',G,dt,branchRuntime.canPresent(),telemetryState);
   if(G.storyLive){
     // A background branch waits until the player is actually viewing it.
     if(!branchRuntime.canPresent())return;
@@ -1003,7 +1083,7 @@ function update(dt){
     if(q.state==='in'&&Number.isInteger(q.houseDoorStep)){
       if(followHouseDoor(q,tx,ty,110*walking,dt))q.state='wait';
     }else if(q.state==='in'){if(moveTo(q,tx,ty,110*walking,dt))q.state='wait';}
-    else{moveTo(q,tx,ty,80*walking,dt);const ow=G.win[i],loss=cm*(ow&&ow.s&&ow.s.trait==='chatty'?.7:1);
+    else{moveTo(q,tx,ty,80*walking,dt);const loss=lanePatienceRate(i,cm);
       if(q.housePrepared){if(G.clock>=q.housePickupAt&&!housePowerOff()){
         const b=q.housePrepared;delete q.housePrepared;delete q.housePickupAt;q.claim=null;
         if(!b.r)give(q,b,null);else if(!putFloor(b,winX(i),SERVE_Y))S.heap++;
@@ -1108,6 +1188,7 @@ function endDay(){
     ...(cardExpense?{cardExpense}:{}),...(contractCash?{contractCash}:{}),
     ...(home?{upkeep,gardenSales,...(styleSet?{styleSet}:{})}:town?{upkeep,...(styleSet?{styleSet}:{})}:{}),...(deed?{instalment,debt:deed.debt}:{})};
   if(NETWORK.postgame)sumData.calendarDay=calendarDay();
+  telemetryCall('sample',G,telemetryState,'shift_end',{result:sumData,settlement:'awaiting_save'});
   S.lowDays=stars()<2?(S.lowDays||0)+1:0;sumData.lowWarn=S.lowDays===1;
   NETWORK.totals.days++;NETWORK.totals.served+=st.served;NETWORK.totals.revenue+=st.revenue;
   // A trip cannot bankrupt anyone, and after the finale a capital point no
@@ -1152,19 +1233,32 @@ function preset(n){
 let cv=document.getElementById('cv'),ctx=cv.getContext('2d'),scale=1;
 const AUTO_LOCKER_STRIP=70;
 const views=[1,2].map(id=>{const canvas=$(id===1?'cv':'cv2');return{id,canvas,ctx:canvas.getContext('2d'),scene:$('scene'+id),scale:1,worldWidth:W,extension:WAIT_EXT,homeActive:false};});
+let activePointerInput=null;
+const pointerTelemetry=globalThis.PptPointerTelemetry?.create({telemetry,
+  context:()=>({day:S.day,chapter:NETWORK?.campaign?.chapter,activeBranch:NETWORK?.activeId,mode,menu:menuOpen,paused:networkPaused||paused||externallyPaused()}),
+  field:(canvas,point)=>{const view=views.find(v=>v.canvas===canvas);return view?{branch:view.id,x:Math.round(point.surface.u*view.worldWidth*1000)/1000,
+    y:Math.round((point.surface.v*(H+view.extension)-view.extension)*1000)/1000,width:view.worldWidth,height:H+view.extension,top:-view.extension}:null;}
+});
 for(const view of views)view.canvas.addEventListener('pointerdown',pointerDown);
 function pointerDown(e){
   const previous=G?.p.tg;playerInputActive=e.isTrusted===true;
-  try{handlePlayerPointer(e);}finally{if(playerInputActive&&G?.p.tg&&G.p.tg!==previous)audibleTargets.add(G.p.tg);playerInputActive=false;}
+  const press=pointerTelemetry?.forEvent(e);activePointerInput=press?{...press}:null;
+  try{handlePlayerPointer(e);}finally{
+    const target=playerInputActive&&G?.p.tg&&G.p.tg!==previous?G.p.tg.k:null;
+    if(target){audibleTargets.add(G.p.tg);telemetryRecord('input_target',{target,day:S.day,...(press?{inputId:press.inputId}:{})});}
+    pointerTelemetry?.finish(e,{result:activePointerInput?.result||(target?'target_assigned':'no_target_change'),target,day:S.day,branch:NETWORK?.activeId,mode});
+    activePointerInput=null;playerInputActive=false;
+  }
 }
 function handlePlayerPointer(e){
   if(loadFailed||menuOpen||settingsOpen||networkPaused||externallyPaused())return;
   const view=views.find(item=>item.canvas===e.currentTarget);
   if(view.id!==NETWORK.activeId)selectBranch(view.id);
   if(mode!=='play'||paused||!G||G.storyLive)return;
+  telemetryCall('action',G,'pointer',telemetryState,true);
   const rc=view.canvas.getBoundingClientRect(),x=(e.clientX-rc.left)/rc.width*view.worldWidth,y=(e.clientY-rc.top)/rc.height*(H+view.extension)-view.extension;
   if(x>=W)return;
-  const p=G.p;if(p.busy>0)return;
+  const p=G.p;if(p.busy>0){customerTapResult('player_busy');float(p.x,p.y-30,lang==='ru'?'Заканчиваю действие…':'Finishing the action…','#ffd166');return;}
   const hw=W/nWin()/2;
   if(lockerOn()&&x<W/nWin()&&y>=(S.locker.some(Boolean)?COUNTER_Y-16:COUNTER_Y-62)&&y<COUNTER_Y+COUNTER_H){
     const ww=W/nWin(),x0=winX(0)-ww/2+4,cw=(ww-8)/3;
@@ -1175,14 +1269,28 @@ function handlePlayerPointer(e){
   for(const l of G.q){const f=l[0];if(!f||f.state!=='wait')continue;const layout=counterOrderLayout(f.win,f.ret?[f.ret]:f.need);if(Math.abs(x-f.x)<hw&&y>=Math.min(COUNTER_Y,layout.y)&&y<Math.max(COUNTER_Y+COUNTER_H,layout.y+layout.height)){clearPlayerClaims();tapCustomer(f);return;}}
   // Patience bars are painted over the row behind; give their visible strip
   // priority over the sprite underneath. A Prime crown extends above the PNG.
-  for(const l of G.q)for(const q of l){if(q.state!=='wait')continue;const qy=queuePersonY(q),barY=queueBarY(qy);
-    if(x>=queueBarX(q.x)-3&&x<=queueBarX(q.x)+QUEUE_BAR_W+3&&y>=barY-3&&y<=barY+7){tapCustomer(q);return;}
+  const timers=housePerk(2,'office');
+  for(const l of G.q)for(const q of l){if(q.state!=='wait')continue;const qy=queuePersonY(q);
+    if(timers&&q===l[0]){
+      if(Math.abs(x-q.x)<=17&&Math.abs(y-countdownY(q,qy))<=9.5){tapCustomer(q);return;}
+    }else if(x>=queueBarX(q.x)-3&&x<=queueBarX(q.x)+QUEUE_BAR_W+3&&y>=queueBarY(qy)-3&&y<=queueBarY(qy)+7){tapCustomer(q);return;}
     const size=customerDisplayScale(q.shirt,q.vip),crownY=qy+9.5-78.5*size;
     if(q.prime&&Math.abs(x-(q.x+22))<9&&y>=crownY-11&&y<crownY+3){tapCustomer(q);return;}}
   // Match the visual queue projection; painted front customers take priority
   // if two walking sprites briefly overlap while the line advances.
   for(const l of G.q)for(const q of l){const qy=queuePersonY(q),size=customerDisplayScale(q.shirt,q.vip);
     if(q.state==='wait'&&Math.abs(x-q.x)<Math.min(hw,30*size)&&y>qy+9.5-83.5*size&&y<qy+14){tapCustomer(q);return;}}
+  // On small screens the painted body can be narrower than a fingertip.
+  // Direct hits above win; for a near miss choose the closest waiting body.
+  const touchRadius=22/view.scale;
+  let nearest=null,nearestDistance=Infinity;
+  for(const line of G.q)for(const q of line){if(q.state!=='wait')continue;
+    const size=customerDisplayScale(q.shirt,q.vip),top=queuePersonY(q)+9.5-83.5*size,bottom=queuePersonY(q)+14;
+    const cx=q.x,cy=(top+bottom)/2,halfWidth=Math.max(Math.min(hw,30*size),touchRadius),halfHeight=Math.max((bottom-top)/2,touchRadius);
+    const d=Math.hypot(x-cx,y-cy);
+    if(Math.abs(x-cx)<=halfWidth&&Math.abs(y-cy)<=halfHeight&&d<nearestDistance){nearest=q;nearestDistance=d;}
+  }
+  if(nearest){tapCustomer(nearest);return;}
   if(view.homeActive&&y< -5)return;
   clearPlayerClaims();
   // A broken parcel can land directly on the hit area of another shelf or
@@ -1383,6 +1491,13 @@ function wantedKeys(){const s=new Set();if(!G)return s;
 function customerDisplayScale(shirt,vip,chapter=customerVisualChapter()??null){
   return typeof PptCharacters.customerScale==='function'?PptCharacters.customerScale(customerVariant(shirt,chapter),vip,chapter):1;
 }
+// Match the child photo sprites' shorter drawing height; all sprites share a foot anchor.
+function countdownY(q,qy){
+  const chapter=customerVisualChapter(),variant=customerVariant(q.shirt,chapter);
+  const key=PptCharacters.customerVisualKey?.(variant,q.vip,chapter);
+  const height=(key==='photo-child-a'||key==='photo-child-b'?70.5:78.5)*customerDisplayScale(q.shirt,q.vip,chapter);
+  return Math.max(-WAIT_EXT+7,qy+9.5-height-8);
+}
 // Keep children's approved size while showing their faces behind taller adults.
 // The offset smoothly disappears as they move into the front service place.
 function queuePersonY(person){
@@ -1469,7 +1584,6 @@ function drawAutoLocker(now){
   txt(lang==='ru'?'ПОСТАМАТ':'LOCKER',W+42,27,8,'#eaf8ff',900);
   const ready=state.slots.filter(order=>order?.status==='ready'||order?.status==='claimed').length;
   txt((lang==='ru'?'Готово ':'Ready ')+ready+'/6',W+42,143,8,'#e6f7ff',800);
-  if(state.closing)txt(lang==='ru'?'ПЕРЕЕЗД':'MOVING',W+42,157,8,'#ffc35e',900);
   const c=PptCampaignLocker.scene(state,run).courier;
   if(c){
     const x=W+38,y=c.phase==='arrive'?685-520*c.progress:c.phase==='depart'?165+520*c.progress:165;
@@ -1509,7 +1623,7 @@ function drawScene(){
     ctx.fillStyle='#39424c';ctx.fillRect(0,-WAIT_EXT,W,COUNTER_Y+WAIT_EXT);
     ctx.fillStyle='rgba(255,255,255,.04)';for(let x=0;x<W;x+=24)for(let y=-WAIT_EXT;y<COUNTER_Y;y+=24)if((Math.floor(x/24)+Math.floor(y/24))%2===0)ctx.fillRect(x,y,24,24);
   }
-  if(home)globalThis.PptVillageHouseArt?.room(ctx,home,view.extension,G,comfort());
+  if(home)globalThis.PptVillageHouseArt?.room(ctx,home,view.extension,G);
   const d=depth();
   const owner=i=>G?G.win[i]:(i===aiWin()?{color:AIC}:null);
   for(let i=0;i<nw;i++){const x=winX(i),ow=owner(i),back=queueDrawY(Q_Y[d-1]),top=Math.max(-WAIT_EXT+1,queueBarY(back)-4);ctx.globalAlpha=1;ctx.fillStyle=ow?ow.color+'18':'rgba(0,0,0,.08)';rr(x-ww/2+6,top,ww-12,COUNTER_Y-top,8);ctx.fill();
@@ -1643,13 +1757,21 @@ function drawScene(){
       txt('!',x+14,y-60,12,'#ffbc59',900);
     }
   }
+  const timers=home?.choices[1]==='office';
   // customers in line + tickets on the counter for the first in each line
   G.q.forEach((line,i)=>{
     for(let k=line.length-1;k>=0;k--){const q=line[k],qy=queuePersonY(q);
       const walking=q.state==='in'||(q.state==='wait'&&(Math.abs(q.x-winX(i))>.01||Math.abs(q.y-Q_Y[k])>.01));
       drawPerson(q.x,qy,q.shirt,q.prime,q.vip,walking?'walk':'idle',animationTime,22,home&&q.state==='wait'?'front':facingOf(q));
       const fr=Math.max(0,q.pt/q.max);
-      ctx.fillStyle='#1c2025';rr(queueBarX(q.x),queueBarY(qy),QUEUE_BAR_W,4,2);ctx.fill();ctx.fillStyle=patColor(fr);rr(queueBarX(q.x),queueBarY(qy),QUEUE_BAR_W*fr,4,2);ctx.fill();
+      if(timers&&k===0&&q.state==='wait'){
+        const cy=countdownY(q,qy),rate=lanePatienceRate(i,comfort());
+        const seconds=Math.max(0,Math.ceil((q.houseGrace||0)+q.pt/rate-1e-9));
+        ctx.fillStyle='#20252a';rr(q.x-14,cy-6.5,28,13,4);ctx.fill();
+        txt(seconds+(lang==='ru'?' с':' s'),q.x,cy,10,patColor(fr),700);
+      }else{
+        ctx.fillStyle='#1c2025';rr(queueBarX(q.x),queueBarY(qy),QUEUE_BAR_W,4,2);ctx.fill();ctx.fillStyle=patColor(fr);rr(queueBarX(q.x),queueBarY(qy),QUEUE_BAR_W*fr,4,2);ctx.fill();
+      }
       if(k===0&&q.state==='wait'&&q.personalCheck===true){ctx.fillStyle='#7744ae';rr(q.x-6,queueBarY(qy)-2,12,10,3);ctx.fill();txt('!',q.x,queueBarY(qy)+3,9,'#fff',900);}
       if(k>0&&q.state==='wait'){const items=q.ret?[q.ret]:q.need;items.forEach((n,j)=>drawBox(q.x+20,qy-6+j*14,{c:n.c,s:n.s,r:!!q.ret},12));if(q.cod)txt('$',q.x-17,qy-6,10,'#ffd166',800);}
     }
@@ -1737,10 +1859,37 @@ function drawScene(){
   if(p.busy>0){ctx.strokeStyle='#4cd18a';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,19,-Math.PI/2,-Math.PI/2+Math.PI*2*(1-p.busy/p.busyLen));ctx.stroke();}
   }
   for(const f of G.floats){const text=messageText(f.txt);ctx.globalAlpha=Math.min(1,f.t*1.5);ctx.font='800 13px Nunito, sans-serif';ctx.lineWidth=3;ctx.strokeStyle='rgba(0,0,0,.6)';ctx.textAlign='center';ctx.strokeText(text,f.x,f.y);txt(text,f.x,f.y,13,f.col,800);ctx.globalAlpha=1;}
+  drawEarlyShiftGuide();
   ctx.restore();
 }
 
 // ---------- HUD / hint / tray ----------
+// Derived from the live state: no progress flags to corrupt or lose on reload.
+function earlyShiftGuide(){
+  if(!G||mode!=='play'||G.storyLive||storyCrowdVisible()||S.day>3||branchRuntime.current()?.id!==1||NETWORK.away||NETWORK.campaign&&NETWORK.campaign.chapter!=='village')return null;
+  const word=(ru,en)=>lang==='ru'?ru:en,p=G.p;
+  if(p.tg||p.busy>0)return {text:word('Дождись: персонаж выполняет действие.','Wait: your character is completing the action.')};
+  const waiting=G.q.map(line=>line[0]).filter(q=>q?.state==='wait'&&(!q.claim||q.claim==='p'));
+  const customer=q=>({x:q.x,y:queuePersonY(q)-20,w:44,h:60,step:3,text:word('3 · Нажми на отмеченного гостя — выдай заказ.','3 · Tap the marked customer to serve the order.')});
+  const held=p.hands[p.act];
+  if(held){
+    const q=waiting.find(q=>!q.ret&&p.hands.some(b=>!b.r&&q.need.some(n=>n.c===b.c&&n.s===b.s)));if(q)return customer(q);
+    if(held.r)return {x:HEAP.x,y:HEAP.y,w:40,h:40,step:2,text:word('2 · Нажми на возвраты — положи коробку.','2 · Tap the returns pile to put the parcel down.')};
+    if(held.c>=0&&held.c<G.cfg.colors&&held.s>=0&&held.s<G.cfg.shapes){const r=cellRect(held.c,held.s);return {x:r.x+r.w/2,y:r.y+r.h/2,w:r.w+8,h:r.h+8,step:2,text:word('2 · Нажми на полку того же цвета и знака.','2 · Tap the shelf with the same colour and symbol.')};}
+  }
+  const q=waiting.find(q=>q.ret?canTake(q.ret):!!findSrc(q.need));if(q)return customer(q);
+  const floor=S.floor.findIndex(stack=>stack.length&&canTake(stack.at(-1)));if(floor>=0)return {x:FLOOR[floor].x,y:FLOOR[floor].y,w:38,h:38,step:1,text:word('1 · Нажми на коробку на полу — забери её.','1 · Tap the marked parcel on the floor to pick it up.')};
+  if(G.truck?.cargo.length&&!G.truck.dump)return {x:TRUCK.x+TRUCK.w/2,y:TRUCK.y+TRUCK.h/2,w:TRUCK.w,h:TRUCK.h,step:1,text:word('1 · Нажми на фургон — возьми одну коробку.','1 · Tap the van to take one parcel.')};
+  return {text:Number.isFinite(G.plan[0])?t('nextTruck',Math.max(0,Math.ceil(G.plan[0]-G.clock))):t('noTruck')};
+}
+function drawEarlyShiftGuide(){
+  const guide=earlyShiftGuide();if(!guide||!Number.isFinite(guide.x)||menuOpen||paused||networkPaused||externallyPaused())return;
+  ctx.save();ctx.strokeStyle='#fff29a';ctx.lineWidth=3;ctx.setLineDash([]);
+  rr(guide.x-guide.w/2,guide.y-guide.h/2,guide.w,guide.h,7);ctx.stroke();
+  const y=Math.max(-WAIT_EXT+16,guide.y-guide.h/2-16);
+  ctx.fillStyle='#fff29a';ctx.beginPath();ctx.arc(guide.x,y,12,0,Math.PI*2);ctx.fill();txt(String(guide.step),guide.x,y,14,'#17212c',900);
+  ctx.restore();
+}
 function displayedDay(state,status,summary){
   // Completed home reports retain their date when the player takes more trips.
   return status==='summary'?(summary?.calendarDay??state.day-1):calendarDay(state);
@@ -1754,6 +1903,7 @@ function syncDayHud(){
 }
 function hintText(){
   if(!G||mode!=='play')return '';
+  const guide=earlyShiftGuide();if(guide)return guide.text;
   if(storyTruckPhase()?.boxes.some(box=>box.progress>0))return lang==='ru'?'Грузовик разгружает посылки!':'The truck is unloading packages!';
   if(storyCrowdVisible())return lang==='ru'?'Пришло много посетителей!':'A crowd has arrived!';
   if(scannerDestination()?.full)return lang==='ru'?'Сканер: нет места. Освободите отмеченную секцию.':'Scanner: no room. Free up the marked section.';
@@ -1766,7 +1916,7 @@ function hintText(){
     if(p.hands.length)return t('hintShelf');if(shelfOk)return t('hintCust');if(floorOk)return t('hintFloor');
     if(G.truck?.cargo.length&&!G.truck.dump)return t('hintTruck');
     return Number.isFinite(G.plan[0])?t('nextTruck',Math.max(0,Math.ceil(G.plan[0]-G.clock))):t('noTruck');}
-  if(G.autoLocker&&G.clock<30)return S.autoLocker?.closing?(lang==='ru'?'Переезд: заказы идут в обычное окно':'Moving: orders go to the counter'):(lang==='ru'?'Постамат: загрузка и выдача без игрока':'Locker: automatic loading and pickup');
+  if(G.autoLocker&&G.clock<30)return lang==='ru'?'Постамат: загрузка и выдача без игрока':'Locker: automatic loading and pickup';
   const newsDay=storyDifficultyDay(S.day),nw2=STR[lang].news[newsDay];if(newsDay>=21&&nw2&&G.clock<20&&!(NETWORK?.campaign&&[21,23,26].includes(newsDay)))return nw2;
   if(lockerOn()){
     const used=S.locker.some(Boolean);
@@ -1869,7 +2019,15 @@ let releaseDialogueHouse=null;
 let courierFrameCounter=0;
 function cityCourierFrame(){const frame=ov.querySelector('#cityCourierFrame');return !ov.hidden&&frame?.contentWindow&&frame.dataset?.token?frame:null;}
 function courierPost(frame,type,data={}){frame?.contentWindow?.postMessage({type,token:frame.dataset.token,...data},location.origin==='null'?'*':location.origin);}
-function courierSettings(){return {lang,...playerAudio?.snapshot().preferences};}
+// VK rewarded advert inside a mini-game: the frames learn whether one is ready
+// with their settings ('off' outside the VK package) and ask for it by message.
+// The answer is true only when VK reports the advert shown.
+function vkAdOffer(){return vkRuntime?vkRuntime.adState():'off';}
+function frameAd(held,reply){
+  if(!vkRuntime||held||loadFailed||vkRuntime.adState()!=='ready'){reply(false);return;}
+  vkRuntime.showRewardAd().then(shown=>reply(shown===true),()=>reply(false));
+}
+function courierSettings(){return {lang,...playerAudio?.snapshot().preferences,ad:vkAdOffer()};}
 function syncCourierFrame(){
   const frame=cityCourierFrame();if(frame?.dataset.ready!=='1')return;
   const hold=!!(document.hidden||audioPageGone||networkPaused||externallyPaused()||menuOpen||loadFailed),settings=courierSettings(),key=JSON.stringify(settings);
@@ -1925,9 +2083,12 @@ function musicScene(holds){
   if(globalThis.VillageHouseUI?.isSearching?.())return {scene:'house',layer:null};
   if(mode==='play'&&G){
     if(holds.includes('manual'))return {scene:'pause',layer:null};
-    const ev=S?.ev;
-    if(housePerk(4,'cozy'))return {scene:perksHome().radio==='patience'?'shift':'rush',layer:LAYER_EVENTS.has(ev)?ev:null};
-    return {scene:RUSH_EVENTS.has(ev)?'rush':'shift',layer:LAYER_EVENTS.has(ev)?ev:null};
+    const ev=S?.ev,radio=radioScene();
+    // The rush theme of Black Friday and logistics chaos stays even with the radio on (owner, 26.11.2026). A tuned radio
+    // plays the place's own loop and, on a holiday, that loop's own holiday layer; off (or no radio) keeps the shift bed.
+    if(RUSH_EVENTS.has(ev))return {scene:'rush',layer:null};
+    if(radio)return {scene:radio,layer:LAYER_EVENTS.has(ev)?'holiday-'+ev+'-'+radio.slice(6):null};
+    return {scene:'shift',layer:LAYER_EVENTS.has(ev)?ev:null};
   }
   return {scene:'pause',layer:null};
 }
@@ -1935,7 +2096,8 @@ function syncAudio(){
   syncCourierFrame();
   syncMatchThreeFrame();
   const townFrame=ov.querySelector('.townBasementFrame');
-  if(townFrame){const hold=!!(document.hidden||networkPaused||externallyPaused()||menuOpen||loadFailed);if(townFrame.dataset.hold!==String(hold)){townFrame.dataset.hold=String(hold);townFrame.contentWindow?.postMessage({type:'ppt-town-basement-hold',hold},location.origin);}}
+  if(townFrame){const hold=!!(document.hidden||networkPaused||externallyPaused()||menuOpen||loadFailed||ov.querySelector('#basementSkipConfirm')?.hidden===false);if(townFrame.dataset.hold!==String(hold)){townFrame.dataset.hold=String(hold);townFrame.contentWindow?.postMessage({type:'ppt-town-basement-hold',hold},location.origin);}
+    const ad=vkAdOffer();if(townFrame.dataset.ad!==ad){townFrame.dataset.ad=ad;townFrame.contentWindow?.postMessage({type:'ppt-town-basement-ad-state',ad},location.origin);}}
   if(!playerAudio)return;
   const holds=[];
   if(document.hidden)holds.push('hidden');if(audioWindowBlurred())holds.push('blur');if(audioPageGone)holds.push('pagehide');
@@ -1948,8 +2110,6 @@ function syncAudio(){
   try{playerAudio.sync({activePlay,holds});}catch{}
 }
 function playerCue(key){if(!branchRuntime?.canPresent())return;syncAudio();try{playerAudio?.cue(key);}catch{}}
-// The music director gives the visiting VIP a solo and handles repeat arrivals.
-function playerSting(key){if(!branchRuntime?.canPresent()||mode!=='play'||!G)return;syncAudio();try{musicDirector?.sting(key);}catch{}}
 // Interface cue for a confirmed DOM action; it is not tied to a branch and stays audible in menus.
 function uiCue(key){syncAudio();try{playerAudio?.cue(key);}catch{}}
 function unlockAudio(event){
@@ -2039,7 +2199,7 @@ function showOv(fn,summary=null){if(branchRuntime&&!branchRuntime.canPresent())r
   globalThis.PptTownUI?.mount(ov);
   ov.querySelector('.townBasementFrame')?.addEventListener('load',()=>{const frame=ov.querySelector('.townBasementFrame');if(frame){
     if(frame.dataset.restore==='1'&&NETWORK.townHome?.arcade)frame.contentWindow?.postMessage({type:'ppt-town-basement-restore',data:NETWORK.townHome.arcade},location.origin);
-    delete frame.dataset.hold;syncAudio();}});
+    delete frame.dataset.hold;delete frame.dataset.ad;syncAudio();}});
   if(NETWORK?.storyPresentation?.type==='villageInstall')PptVillageInstall.mount(ov,NETWORK.villageHome);
   if(keyboard&&nextDialogue&&(previousDialogue||previousAction==='resume')&&dialogueFocusReturn){
     const controls=nextDialogue.querySelectorAll('[data-a]');
@@ -2084,11 +2244,25 @@ function confirmReset(kind,value,failed=false){
 // Presentation wrapper: one interface tick only when the action visibly changed the overlay or mode.
 function act(a,v){
   const before=[ov.hidden,mode,menuOpen,ov.innerHTML].join('\0');
-  try{actCore(a,v);}finally{if(before!==[ov.hidden,mode,menuOpen,ov.innerHTML].join('\0'))uiCue('tick');}
+  const telemetryBefore=telemetryStateSafe();
+  try{actCore(a,v);}finally{
+    telemetryRecord('ui_action',()=>({action:String(a).slice(0,64),value:typeof v==='string'?v.slice(0,64):null,before:telemetryBefore,after:telemetryState()}));
+    if(before!==[ov.hidden,mode,menuOpen,ov.innerHTML].join('\0'))uiCue('tick');
+  }
 }
 function actCore(a,v){
   if(externallyPaused()&&a!=='lang'&&a!=='retry')return;
-  if(a==='cityCourierStart'){startCityCourier();return;}
+  if(['basementSkip','basementStay','basementSkipConfirm'].includes(a)){
+    const p=NETWORK?.storyPresentation;if(p?.type!=='townBasement'||loadFailed||networkPaused)return;
+    const confirm=ov.querySelector('#basementSkipConfirm'),frame=ov.querySelector('.townBasementFrame');
+    if(a==='basementSkipConfirm'){
+      if(!confirm||confirm.hidden!==false)return;
+      campaignCommit(candidate=>{PptTownRenovation.clear(candidate.townHome,p.episode,candidate.campaign.shifts);delete candidate.storyPresentation;});return;
+    }
+    if(confirm){confirm.hidden=a==='basementStay';syncAudio();}
+    return;
+  }
+  if(a==='cityCourierStart'){startCityJob('courier');return;}
   if(a==='cityCourierExit'&&NETWORK?.storyPresentation?.type==='cityCourier'){cityCourierExit();return;}
   if(a==='cityMatchThreeStart'){startCityMatchThree();return;}
   if(a==='cityMatchThreeExit'&&NETWORK?.storyPresentation?.type==='cityMatchThree'&&cityMatchThreeFrame()?.dataset.ready!=='1'){cityMatchThreeExit();return;}
@@ -2118,13 +2292,13 @@ function actCore(a,v){
   if(!menuOpen&&!journeyNormalizeEarly())return;
   if(!menuOpen&&NETWORK?.storyPresentation&&!['campaignSceneNext','villageInstallNext','campaignSelect','campaignRescue','campaignContinue','campaignCityChoose','campaignCapitalChoose','postgameStart','dialogueLanguage','dialoguePause','resume','menu','menuSettings','sfxMute','musicMute','audioClose','retry','doTest'].includes(a))return;
   if(!menuOpen&&!settingsOpen&&(ovFn===renderAwayShop||ovFn===renderAwayTeam)){
-    if(['buy','hire','fire','role','awayTrain'].includes(a)){applyAwayManagement(a,v);return;}
+    if(['buy','hire','candidateRole','fire','role','awayTrain'].includes(a)){applyAwayManagement(a,v);return;}
     if(!['awayShop','awayTeam','awayManageBack','menu','menuSettings','dialogueLanguage','dialoguePause'].includes(a))return;
   }
-  if(!menuOpen&&NETWORK?.away&&!['start','resume','menu','menuSettings','sfxMute','musicMute','audioClose','retry','lang','dialogueLanguage','dialoguePause','awayShop','awayTeam','awayManageBack','awayLevel','awayReplan','awayReturn','awayAbort','awayAbortNo','awayAbortYes'].includes(a))return;
+  if(!menuOpen&&NETWORK?.away&&!['start','resume','menu','menuSettings','sfxMute','musicMute','audioClose','retry','lang','dialogueLanguage','dialoguePause','awayShop','awayTeam','awayManageBack','awayLevel','awayReplan','awayReturn','awayAbort','awayAbortNo','awayAbortYes','radio'].includes(a))return;
   if(!menuOpen&&journeyGuideActive()){
     const stage=NETWORK.journeyGuide,common=['resume','menu','menuSettings','sfxMute','musicMute','audioClose','retry','dialogueLanguage','dialoguePause'];
-    const allowed=stage==='map'?['campaignMap']:stage==='map_view'?['campaignContinue']:stage==='shop'?['shop']:stage==='team'?['team','hire','role','guideEarn']:stage==='return_shop'?['shop']:stage==='shop_intro'?['guideShopDone']:[];
+    const allowed=stage==='map'?['campaignMap']:stage==='map_view'?['campaignContinue']:stage==='shop'?['shop']:stage==='team'?['team','hire','candidateRole','role','guideEarn']:stage==='return_shop'?['shop']:stage==='shop_intro'?['guideShopDone']:[];
     if(!common.includes(a)&&!allowed.includes(a))return;
   }
   if(!menuOpen&&mode==='brief'&&['start','card','ctr'].includes(a)&&guideChoicePending(S))return;
@@ -2159,12 +2333,7 @@ function actCore(a,v){
   else if(a==='villageInstallNext'&&NETWORK.storyPresentation?.type==='villageInstall'){
     campaignCommit(candidate=>{delete candidate.storyPresentation;});
   }
-  else if(a==='villageRadio'&&mode==='brief'&&activeVillageHome()?.choices[3]==='cozy'){
-    globalThis.VillageHouseUI.show({kind:'radio',lang,home:activeVillageHome(),onClose:showBrief,onRadio:choice=>{
-      if(!['speed','patience'].includes(choice)||!activeVillageHome()||externallyPaused())return false;
-      return campaignCommit(candidate=>{candidate.villageHome.radio=choice;});
-    }});
-  }
+  else if(a==='radio'){radioPick(v);}
   else if(a==='vkAd'){confirmVkAd();}
   else if(a==='vkAdNo'){if(mode==='summary')showSummary();}
   else if(a==='vkAdGo'){if(mode==='summary'){showSummary();showVkAd();}}
@@ -2202,7 +2371,6 @@ function actCore(a,v){
   else if(a==='campaignMap'){if(NETWORK.postgame){showAwayHub();return;}if(NETWORK.campaign&&!NETWORK.storyPresentation&&!firstDayLocked()){if(NETWORK.journeyGuide==='map'&&!journeySet('map_view'))return;showCampaignMap();}}
   else if(a==='campaignContinue'){if(NETWORK.storyPresentation?.type==='choose')return;if(NETWORK.journeyGuide==='map_view'){if(journeySet('shop'))showSummary();}else presentBranch();}
   else if(a==='campaignAdvance'){campaignBeginAdvance();}
-  else if(a==='lockerResume'){if(NETWORK?.campaign?.chapter==='city'&&S.autoLocker?.closing)campaignCommit(candidate=>{candidate.branches[0].state.autoLocker.closing=false;});}
   else if(a==='campaignCityChoose'){campaignCityChoose();}
   else if(a==='campaignCapitalChoose'){campaignCapitalChoose();}
   else if(a==='campaignOpenCenter'){openSecond();}
@@ -2236,9 +2404,11 @@ function actCore(a,v){
   }
   else if(a==='next'){showBrief();}
   else if(a==='team'){showTeam();save();}
-  else if(a==='hire'){if(journeyGuideActive()&&NETWORK.journeyGuide==='team'){if(mode!=='team'||S.staff.length)return;campaignCommit(candidate=>{if(!PptNetwork.hire(candidate,candidate.activeId,+v))throw new Error('Cannot hire candidate');if(candidate.branches.find(b=>b.id===candidate.activeId).state.staff.some(person=>person.role==='load'))candidate.journeyGuide='return_shop';});}else{branchRuntime.capture();if(PptNetwork.hire(NETWORK,NETWORK.activeId,+v)){save();syncHud();keepCardScroll(showTeam);}}}
+  else if(a==='candidateRole'){if(mode!=='team')return;chooseCandidateRole(v);}
+  else if(a==='hire'){const [id,role]=String(v).split(':');if(journeyGuideActive()&&NETWORK.journeyGuide==='team'){if(mode!=='team'||S.staff.length||(role!==undefined&&role!=='load'))return;campaignCommit(candidate=>{if(!PptNetwork.hire(candidate,candidate.activeId,+id,role))throw new Error('Cannot hire candidate');if(candidate.branches.find(b=>b.id===candidate.activeId).state.staff.some(person=>person.role==='load'))candidate.journeyGuide='return_shop';});}else{branchRuntime.capture();if(PptNetwork.hire(NETWORK,NETWORK.activeId,+id,role)){save();syncHud();keepCardScroll(showTeam);}}}
   else if(a==='fire'){S.staff=S.staff.filter(x=>x.id!==+v);save();keepCardScroll(showTeam);}
-  else if(a==='role'){const [id,r]=v.split(':');const x=S.staff.find(y=>y.id===+id);if(x){if(journeyGuideActive()){if(mode!=='team'||r!=='load')return;campaignCommit(candidate=>{const worker=candidate.branches.find(b=>b.id===candidate.activeId).state.staff.find(person=>person.id===+id);if(!worker)throw new Error('Worker unavailable');worker.role='load';candidate.journeyGuide='return_shop';});}else{x.role=r;save();keepCardScroll(showTeam);}}}
+  else if(a==='teamRoleFocus'){if(mode!=='team'||journeyGuideActive()||!['load','sort','cash'].includes(v))return;const person=S.staff.find(x=>x.role==='sort'&&x.role!==v)||S.staff.find(x=>x.role!==v&&S.staff.filter(y=>y.role===x.role).length>1)||S.staff.find(x=>x.role!==v);if(!person)return;const button=document.querySelector('.scard .rbtn[data-v="'+person.id+':'+v+'"]');if(button){document.querySelectorAll('.roleSuggested').forEach(el=>el.classList.remove('roleSuggested'));button.classList.add('roleSuggested');button.scrollIntoView({block:'center'});button.focus({preventScroll:true});}}
+  else if(a==='role'){const [id,r]=v.split(':');if(!['load','sort','cash'].includes(r))return;const x=S.staff.find(y=>y.id===+id);if(x){if(journeyGuideActive()){if(mode!=='team'||r!=='load')return;campaignCommit(candidate=>{const worker=candidate.branches.find(b=>b.id===candidate.activeId).state.staff.find(person=>person.id===+id);if(!worker)throw new Error('Worker unavailable');worker.role='load';candidate.journeyGuide='return_shop';});}else{x.role=r;save();keepCardScroll(showTeam);}}}
   else if(a==='guideEarn'){if(mode==='team'&&NETWORK.journeyGuide==='team'&&!S.staff.length&&!S.cands.some(person=>S.cash>=wage(person))){const previousMode=mode;mode='brief';if(journeySet('earn'))showBrief();else{mode=previousMode;branchRuntime.capture();}}}
   else if(a==='resume'){paused=false;branchRuntime.capture();for(const branch of NETWORK.branches)branch.paused=false;networkPaused=false;NETWORK.manualPaused=false;save();if(!loadFailed)presentBranch();}
   else if(a==='menu'){save();showMenu();}
@@ -2286,6 +2456,11 @@ function showTownWork(){
 window.addEventListener('message',event=>{
   const p=NETWORK?.storyPresentation,frame=ov.querySelector('.townBasementFrame');
   if(!frame||event.source!==frame.contentWindow||event.origin!==location.origin||p?.type!=='townBasement'||event.data?.episode!==p.episode||loadFailed)return;
+  if(event.data.type==='ppt-town-basement-skip-request'){act('basementSkip');return;}
+  if(event.data.type==='ppt-town-basement-ad'){
+    frameAd(frame.dataset.hold==='true',shown=>frame.contentWindow?.postMessage({type:'ppt-town-basement-ad-result',episode:p.episode,shown},location.origin));
+    return;
+  }
   if(event.data.type==='ppt-town-basement-checkpoint'){
     const home=NETWORK.townHome,previous=home.arcade;
     try{PptTownRenovation.validateArcade(event.data.data,p.episode);}catch(error){console.error('Invalid basement checkpoint',error);return;}
@@ -2295,22 +2470,51 @@ window.addEventListener('message',event=>{
     campaignCommit(candidate=>{PptTownRenovation.clear(candidate.townHome,p.episode,candidate.campaign.shifts);delete candidate.storyPresentation;});
   }
 });
-function cityCourierAvailable(){
+// City tasks between shifts: the rush delivery on the outskirts, the sorting
+// centre downtown. PptCampaign.cityJob keeps each to its place and its pause.
+function cityJobState(kind){
   const c=NETWORK?.campaign;
-  return c?.chapter==='city'&&c.status==='active'&&c.shifts>=1&&NETWORK.activeId===1&&!NETWORK.away&&!NETWORK.storyPresentation&&
-    !NETWORK.cityCourier?.complete&&['summary','brief'].includes(mode);
+  if(c?.chapter!=='city'||NETWORK.activeId!==1||NETWORK.away||NETWORK.storyPresentation||!['summary','brief'].includes(mode))return null;
+  const state=PptCampaign.cityJob(c,kind,NETWORK[CITY_JOB_FIELD[kind]]);
+  return ['open','new','due'].includes(state)?state:null;
 }
-function cityCourierButton(){
-  if(!cityCourierAvailable())return '';
-  const label=NETWORK.cityCourier?(lang==='ru'?'Продолжить доставку':'Resume delivery'):(lang==='ru'?'Срочная доставка · помочь Нике':'Rush delivery · help Nika');
-  return '<button type="button" class="btn sec cityCourierStart" data-a="cityCourierStart">'+label+'</button>';
+// Both tasks are part of the story: Nika's talk opens them between shifts. A
+// button only resumes one that a failed load or an earlier version left open.
+function cityJobButtons(){
+  const ru=lang==='ru',courier=cityJobState('courier')==='open',sorting=cityJobState('sorting')==='open';
+  const button=(action,label)=>'<button type="button" class="btn sec cityCourierStart" data-a="'+action+'">'+label+'</button>';
+  return (courier?button('cityCourierStart',ru?'Продолжить доставку':'Resume delivery'):'')+
+    (sorting?button('cityMatchThreeStart',ru?'Продолжить сортировку':'Resume sorting'):'');
 }
-function startCityCourier(){
-  if(!cityCourierAvailable()||loadFailed||menuOpen||settingsOpen||networkPaused||paused||!branchRuntime.canPresent())return;
-  campaignCommit(candidate=>{
-    if(candidate.cityCourier)candidate.storyPresentation={type:'cityCourier'};
-    else{candidate.cityCourier={complete:false,checkpoint:null};villageScene(candidate,'city_courier_intro');}
+// Opens a begun task where it stopped; a new or repeated one begins with its talk.
+function beginCityJob(candidate,kind){
+  const field=CITY_JOB_FIELD[kind],task=candidate[field];
+  if(task&&!task.complete){candidate.storyPresentation={type:field};return;}
+  const round=task?task.round??1:0,id=PptCampaign.cityJobScene(kind,round,{departure:candidate.campaign.status==='complete'});
+  candidate[field]={complete:false,checkpoint:null,...(round?{round}:{})};
+  if(round)candidate.storyPresentation={type:'scene',id,step:0};else villageScene(candidate,id);
+}
+// A finished task earns Nika's bonus, the base rent of the day. Leaving by the
+// exit icon closes the task as well, with no bonus and no closing talk.
+function cityJobBonus(){return Math.round(rentFor(storyDifficultyDay(S.day))/10)*10;}
+function finishCityJob(candidate,kind){
+  const field=CITY_JOB_FIELD[kind],round=candidate[field].round??0,bonus=cityJobBonus();
+  candidate.cash+=bonus;
+  candidate[field]={complete:true,round:round+1,doneAt:PptCampaign.cityJobShifts(candidate.campaign,kind),bonus};
+  const id=PptCampaign.cityJobScene(kind,round,{done:true,departure:candidate.campaign.status==='complete'});
+  if(round)candidate.storyPresentation={type:'scene',id,step:0};else villageScene(candidate,id);
+}
+function leaveCityJob(kind){
+  if(NETWORK?.storyPresentation?.type!==CITY_JOB_FIELD[kind]||loadFailed||externallyPaused()||networkPaused)return false;
+  return campaignCommit(candidate=>{
+    const field=CITY_JOB_FIELD[kind],round=candidate[field].round??0;
+    candidate[field]={complete:true,round:round+1,doneAt:PptCampaign.cityJobShifts(candidate.campaign,kind),bonus:0};
+    if(candidate.campaign.status==='complete')candidate.storyPresentation={type:'finished'};else delete candidate.storyPresentation;
   });
+}
+function startCityJob(kind){
+  if(!cityJobState(kind)||loadFailed||menuOpen||settingsOpen||networkPaused||paused||!branchRuntime.canPresent())return false;
+  return campaignCommit(candidate=>beginCityJob(candidate,kind));
 }
 function cityCourierExit(state){
   if(NETWORK?.storyPresentation?.type!=='cityCourier'||loadFailed||externallyPaused()||networkPaused)return false;
@@ -2329,9 +2533,14 @@ window.addEventListener('message',event=>{
     courierPost(frame,'ppt-city-courier-init',{...settings,state:NETWORK.cityCourier.checkpoint});
     frame.dataset.ready='1';syncCourierFrame();return;
   }
-  const request={'ppt-city-courier-checkpoint':'checkpoint','ppt-city-courier-exit':'exit','ppt-city-courier-complete':'complete'}[msg.type];
-  if(!['checkpoint','exit','complete'].includes(request)||frame.dataset.ready!=='1')return;
+  if(msg.type==='ppt-city-courier-ad'){
+    if(frame.dataset.ready==='1')frameAd(!!(document.hidden||networkPaused||externallyPaused()||menuOpen),shown=>courierPost(frame,'ppt-city-courier-ad-result',{shown}));
+    return;
+  }
+  const request={'ppt-city-courier-checkpoint':'checkpoint','ppt-city-courier-exit':'exit','ppt-city-courier-complete':'complete','ppt-city-courier-leave':'leave'}[msg.type];
+  if(!['checkpoint','exit','complete','leave'].includes(request)||frame.dataset.ready!=='1')return;
   const reply=ok=>courierPost(frame,'ppt-city-courier-save-result',{request,ok});
+  if(request==='leave'){if(!leaveCityJob('courier'))reply(false);return;}
   let state;
   try{state=CourierCheckpoint.validate(msg.state);}catch(error){console.error('Invalid city delivery checkpoint',error);reply(false);return;}
   if(request==='checkpoint'){
@@ -2340,26 +2549,26 @@ window.addEventListener('message',event=>{
   }
   if(request==='exit'){const ok=cityCourierExit(state);if(!ok)reply(false);return;}
   if(externallyPaused()||networkPaused||msg.delivered!==4||state.runner?.status!=='won'||CourierCheckpoint.delivered(state)!==4){reply(false);return;}
-  const ok=campaignCommit(candidate=>{candidate.cityCourier={complete:true};villageScene(candidate,'city_courier_done');});
+  const ok=campaignCommit(candidate=>finishCityJob(candidate,'courier'));
   if(!ok)reply(false);
 });
+// Before the capital the sorting centre must have been helped once.
+const citySortingDone=network=>PptCampaign.cityJobDone(network?.cityMatchThree);
 function cityMatchThreeAvailable(){
   const c=NETWORK?.campaign;
   return c?.chapter==='city'&&c.status==='complete'&&NETWORK.activeId===1&&NETWORK.storyPresentation?.type==='finished'&&
-    !NETWORK.away&&!NETWORK.cityMatchThree?.complete&&!NETWORK.branches.some(branch=>branch.status==='play');
+    !NETWORK.away&&!citySortingDone(NETWORK)&&!NETWORK.branches.some(branch=>branch.status==='play');
 }
 function startCityMatchThree(){
+  if(NETWORK?.campaign?.status==='active')return startCityJob('sorting');
   if(!cityMatchThreeAvailable()||loadFailed||menuOpen||settingsOpen||networkPaused||paused||!branchRuntime.canPresent())return false;
-  return campaignCommit(candidate=>{
-    if(candidate.cityMatchThree)candidate.storyPresentation={type:'cityMatchThree'};
-    else{candidate.cityMatchThree={complete:false,checkpoint:null};villageScene(candidate,'city_sorting_intro');}
-  });
+  return campaignCommit(candidate=>beginCityJob(candidate,'sorting'));
 }
 function cityMatchThreeExit(state){
   if(NETWORK?.storyPresentation?.type!=='cityMatchThree'||loadFailed||externallyPaused()||networkPaused)return false;
   return campaignCommit(candidate=>{
     if(state!==undefined)candidate.cityMatchThree.checkpoint=state;
-    candidate.storyPresentation={type:'finished'};
+    if(candidate.campaign.status==='complete')candidate.storyPresentation={type:'finished'};else delete candidate.storyPresentation;
   });
 }
 window.addEventListener('message',event=>{
@@ -2369,21 +2578,26 @@ window.addEventListener('message',event=>{
   if(msg.type==='ppt-match-three-ready'){
     if(frame.dataset.ready==='1')return;
     const settings=courierSettings(),held=matchThreeHeld();frame.dataset.settings=JSON.stringify(settings);frame.dataset.hold=String(held);
-    courierPost(frame,'ppt-match-three-init',{...settings,paused:held,state:NETWORK.cityMatchThree.checkpoint});
+    courierPost(frame,'ppt-match-three-init',{...settings,paused:held,state:NETWORK.cityMatchThree.checkpoint,repeat:PptCampaign.sortingRepeatLevel(NETWORK.cityMatchThree.round)});
     frame.dataset.ready='1';syncMatchThreeFrame();return;
   }
-  const request={'ppt-match-three-checkpoint':'checkpoint','ppt-match-three-exit':'exit','ppt-match-three-complete':'complete'}[msg.type];
-  if(!['checkpoint','exit','complete'].includes(request)||frame.dataset.ready!=='1')return;
+  if(msg.type==='ppt-match-three-ad'){
+    if(frame.dataset.ready==='1')frameAd(matchThreeHeld(),shown=>courierPost(frame,'ppt-match-three-ad-result',{shown}));
+    return;
+  }
+  const request={'ppt-match-three-checkpoint':'checkpoint','ppt-match-three-exit':'exit','ppt-match-three-complete':'complete','ppt-match-three-leave':'leave'}[msg.type];
+  if(!['checkpoint','exit','complete','leave'].includes(request)||frame.dataset.ready!=='1')return;
   const reply=ok=>courierPost(frame,'ppt-match-three-save-result',{request,ok});
-  let state;
-  try{state=PptMatchThreeCheckpoint.transition(NETWORK.cityMatchThree.checkpoint,msg.state);}catch(error){console.error('Invalid sorting checkpoint',error);reply(false);return;}
+  if(request==='leave'){if(!leaveCityJob('sorting'))reply(false);return;}
+  let state;const repeat=PptCampaign.sortingRepeatLevel(NETWORK.cityMatchThree.round);
+  try{state=PptMatchThreeCheckpoint.transition(NETWORK.cityMatchThree.checkpoint,msg.state,repeat);}catch(error){console.error('Invalid sorting checkpoint',error);reply(false);return;}
   if(request==='checkpoint'){
     const task=NETWORK.cityMatchThree,previous=task.checkpoint;task.checkpoint=state;
     const ok=save();if(!ok)task.checkpoint=previous;reply(ok);return;
   }
   if(request==='exit'){const ok=cityMatchThreeExit(state);if(!ok)reply(false);return;}
-  if(matchThreeHeld()||!PptMatchThreeCheckpoint.complete(state)){reply(false);return;}
-  const ok=campaignCommit(candidate=>{candidate.cityMatchThree={complete:true};villageScene(candidate,'city_sorting_done');});
+  if(matchThreeHeld()||!(repeat===null?PptMatchThreeCheckpoint.complete(state):PptMatchThreeCheckpoint.repeatComplete(state,repeat))){reply(false);return;}
+  const ok=campaignCommit(candidate=>finishCityJob(candidate,'sorting'));
   if(!ok)reply(false);
 });
 function showVillageHouseStory(preparing=false){
@@ -2480,7 +2694,8 @@ function villageWorkButton(){
   const kind=villageWork();
   if(!kind||(kind==='purchase'&&NETWORK.villageOfferDay===undefined))return '';
   const words={purchase:['Выбрать дом для ПВЗ','Choose a house'],clearing:['Продолжить расчистку','Continue clearing'],repair:['Выбрать улучшение','Choose a renovation']};
-  return '<button type="button" class="btn" data-a="villageWork">'+words[kind][lang==='ru'?0:1]+'</button>';
+  // A due renovation must be chosen before anything else: its button pulses blue.
+  return '<button type="button" class="btn"'+(kind==='repair'?' data-guide-highlight="true"':'')+' data-a="villageWork">'+words[kind][lang==='ru'?0:1]+'</button>';
 }
 function villageBrief(){
   if(!villageLocation())return '';
@@ -2490,16 +2705,17 @@ function villageBrief(){
   const sky={sun:['Солнечно','Sunny'],cloud:['Пасмурно','Cloudy'],rain:['Дождь','Rain'],snow:['Снег','Snow']};
   const styleSet=PptVillagePerks.setBonus(home);
   return '<p class="networkHelp">'+sky[weather][ru?0:1]+' · '+(ru?'Ремонт ':'Renovation ')+home.choices.length+'/5 · '+
-    (styleSet?(ru?'Набор стиля +':'Style set +')+money(styleSet)+' · ':'')+(ru?'Содержание ':'Upkeep ')+money(PptVillagePerks.upkeep(home,S.day,PptVillageHome.upkeep,S.ev))+'</p>'+
-    (home.choices[3]==='cozy'?'<button type="button" class="btn sec" data-a="villageRadio">'+(ru?'Радио':'Radio')+' · '+(home.radio==='patience'?(ru?'спокойная музыка':'calm music'):(ru?'бодрая музыка':'upbeat music'))+'</button>':'');
+    (styleSet?(ru?'Набор стиля +':'Style set +')+money(styleSet)+' · ':'')+(ru?'Содержание ':'Upkeep ')+money(PptVillagePerks.upkeep(home,S.day,PptVillageHome.upkeep,S.ev))+'</p>';
 }
 function campaignCommit(change){
   if(loadFailed||!NETWORK?.campaign||NETWORK.away)return false;
+  const telemetryBefore=telemetryStateSafe();
   branchRuntime.capture();
   const candidate=PptSave.decodeGraph(PptSave.encodeGraph(NETWORK));
   try{change(candidate);PptSave.writeNetwork(campaignStorage(),candidate);}
   catch(error){console.error('Campaign transition failed:',error);if(error.saveUncertain){loadFailed=true;showStorageError();}saveNoticeKey=error.saveUncertain?'cancelExpansionUncertain':'saveFailed';$('saveNotice').textContent=t(saveNoticeKey);$('saveNotice').hidden=false;return false;}
-  hasSave=true;$('saveNotice').hidden=true;attachNetwork(candidate);presentBranch();return true;
+  hasSave=true;$('saveNotice').hidden=true;attachNetwork(candidate);presentBranch();
+  telemetryRecord('campaign_commit',()=>({before:telemetryBefore,after:telemetryState()}));return true;
 }
 function buyCityAI(cost){
   // Commit the first purchase and its introduction together, so a failed
@@ -2572,7 +2788,7 @@ function campaignMapButton(){
   if(NETWORK?.postgame&&!NETWORK.storyPresentation)return '<button type="button" class="btn sec" data-a="awayHub">'+PptPostgameUI.words(lang).journey+'</button>';
   if(!NETWORK?.campaign||NETWORK.storyPresentation||firstDayLocked())return '';
   const {checks,ready}=campaignGoals(),goals=Object.values(checks),done=goals.filter(goal=>goal.met).length,total=goals.length;
-  const percent=Math.round(100*done/total),label=lang==='ru'?'Карта и цели':'Map & goals';
+  const percent=Math.round(100*done/total),label=ready?(lang==='ru'?'Цели выполнены — открыть карту':'Goals complete — open map'):(lang==='ru'?'Карта и цели':'Map & goals');
   const status=lang==='ru'?label+': выполнено '+done+' из '+total:label+': '+done+' of '+total+' complete';
   return '<button type="button" class="btn sec campaignGoalButton'+(done>0?' campaignGoalButton--progress':'')+(ready?' campaignGoalButton--ready':'')+'" data-a="campaignMap" style="--goal-fill:'+percent+'%" aria-label="'+status+'" title="'+status+'"><span class="campaignGoalButton__fill" aria-hidden="true"></span><span class="campaignGoalButton__label">'+label+'</span></button>';
 }
@@ -2614,13 +2830,20 @@ function showCampaignMap(){
       {label:ru?'Задание: обслужить посетителей в столице':'Quest: serve customers in the capital',progress:Math.min(prep.served.current,prep.served.target)+'/'+prep.served.target,done:prep.served.met},
       {label:ru?'Задание: собрать команду':'Quest: build the team',progress:Math.min(prep.staff.current,prep.staff.target)+'/'+prep.staff.target,done:prep.staff.met});
   }
-  let html=PptCampaignUI.map({lang,chapter:c.chapter,district:c.chapter==='city'?(center?'center':'outskirts'):null,objectives,canAdvance:ready&&mode!=='play'&&NETWORK.journeyGuide!=='map_view',finished:c.status==='complete'});
-  const courier=cityCourierButton();if(courier)html=html.replace('<div class="campaignActions">','<div class="campaignActions">'+courier);
-  if(center&&(S.autoLocker?.closing||S.locker.some(Boolean))){
-    const pending=(S.autoLocker?.slots.filter(Boolean).length||0)+S.locker.filter(Boolean).length;
-    const note=pending?(ru?'Подготовка к переезду: новых заказов в постамат нет, остальные идут в обычное окно. Дождитесь получения оставшихся заказов: ':'Preparing to move: new orders go to the regular counter. Wait for remaining locker pickups: ')+pending:
-      (ru?'Все заказы получены. Можно завершить главу или продолжить приём.':'All orders collected. Complete the chapter or resume locker orders.');
-    html=html.replace('<div class="campaignActions">','<p class="networkHelp">'+note+'</p><div class="campaignActions">'+(S.autoLocker?.closing?'<button class="campaignButton campaignButton--secondary" data-a="lockerResume">'+(ru?'Продолжить приём в постамат':'Resume locker orders')+'</button>':''));
+  const keys=c.chapter==='capital'?['network','outskirts','center']:center?['centerShifts','staff']:c.chapter==='city'?['promotion','shifts','staff']:['shifts','served','rating','staff','cash'];
+  if(checks.house)keys.push('house','restoredShifts');
+  if(checks.townRepairs)keys.push('townBasement','townRepairs','townRestoredShifts');
+  if(c.chapter==='city'&&checks.ai)keys.push('ai');
+  if(c.chapter==='capital'&&!checks.network.met&&PptNetwork.capitalExpansionQuest(NETWORK)?.checks)keys.unshift('prepShifts','prepServed','prepStaff');
+  const advice=PptCampaignUI.goalHints({lang,checks,chapter:c.chapter,center,technologySeen:c.cityProgress?.technologySeen,aiIntroduced:c.cityProgress?.aiIntroduced,centerIntroSeen:c.cityProgress?.centerIntroSeen,aiLevel:S.up.ai||0,playing:mode==='play'||NETWORK.branches.some(b=>b.id!==NETWORK.activeId&&b.status==='play'),ready,finished:c.status==='complete'});
+  const prepHints=ru?{prepShifts:'Проводи смены в столице; прогресс считается здесь.',prepServed:'Выдавай посылки в столице; сотрудники тоже помогают выполнить цель.',prepStaff:'Открой «Магазин → Команда» и найми недостающих сотрудников.'}:{prepShifts:'Complete shifts in the capital.',prepServed:'Hand out parcels in the capital; staff deliveries count too.',prepStaff:'Open Shop → Team and hire the remaining employees.'};
+  objectives.forEach((goal,i)=>{goal.hint=advice.hints[keys[i]]||prepHints[keys[i]];});
+  let html=PptCampaignUI.map({lang,chapter:c.chapter,district:c.chapter==='city'?(center?'center':'outskirts'):null,objectives,extraHint:advice.extra,canAdvance:ready&&mode!=='play'&&NETWORK.journeyGuide!=='map_view',finished:c.status==='complete'});
+  const jobs=cityJobButtons();if(jobs)html=html.replace('<div class="campaignActions">','<div class="campaignActions">'+jobs);
+  if(center&&ready&&mode!=='play'){
+    const waiting=lockerSettlement(S);
+    if(waiting.count)html=html.replace('<div class="campaignActions">','<p class="networkHelp">'+(ru?'В постамате ждут заказы: '+waiting.count+'. После завершения главы их выдаст Ника, в кассу придёт +'+money(waiting.pay)+'.':
+      'Orders waiting in the locker: '+waiting.count+'. Nika hands them out when you finish the chapter: +'+money(waiting.pay)+' to your cash.')+'</p><div class="campaignActions">');
   }
   if(c.chapter==='capital'&&!checks.network.met&&PptNetwork.expansionTerms(NETWORK)){
     const terms=PptNetwork.expansionTerms(NETWORK),available=PptNetwork.canOpenSecond(NETWORK);
@@ -2657,7 +2880,7 @@ function showCampaignPresentation(){
     showOv(()=>{
       const ru=lang==='ru',title=ru?'Сортировочный центр':'Sorting centre',sortingUrl='prototypes/match-three/index.html?campaign=1&token='+encodeURIComponent(token)+'&lang='+lang;
       return '<section class="cityCourierShell cityMatchThreeShell" aria-label="'+title+'"><iframe id="cityMatchThreeFrame" class="cityCourierFrame" title="'+title+'" data-token="'+token+'" src="'+esc(sortingUrl)+'"></iframe>'+
-        '<div class="cityCourierLoading"><p role="status">'+(ru?'Загружаем сортировочный центр…':'Loading the sorting centre…')+'</p><button type="button" class="btn sec" data-a="cityMatchThreeExit">'+(ru?'Вернуться к переезду':'Return to the departure screen')+'</button></div></section>';
+        '<div class="cityCourierLoading"><p role="status">'+(ru?'Загружаем сортировочный центр…':'Loading the sorting centre…')+'</p><button type="button" class="btn sec" data-a="cityMatchThreeExit">'+(NETWORK.campaign.status==='active'?(ru?'Вернуться в ПВЗ':'Back to the pickup point'):(ru?'Вернуться к переезду':'Return to the departure screen'))+'</button></div></section>';
     });return true;
   }
   if(presentation.type==='cityCourier'){
@@ -2683,8 +2906,10 @@ function showCampaignPresentation(){
     if(!PptStoryContent.scene(presentation.id,lang)[presentation.step])return false;
     showOv(()=>{const line=PptStoryContent.scene(presentation.id,lang)[presentation.step];
       const chapter=NETWORK.campaign.chapter,location=chapter==='city'&&NETWORK.campaign.cityProgress?.district==='center'?'city-center':chapter;
+      const job=PptCampaign.cityJobOfScene(presentation.id),bonus=job?.done?NETWORK[CITY_JOB_FIELD[job.kind]]?.bonus:0;
       return PptCampaignUI.dialogue({lang,speaker:line.speaker,text:line.text,portrait:campaignPortrait(line.portrait),location,
-        ownedHouse:!!NETWORK.villageHome&&!NETWORK.away,townChoices:activeTownHome()?.choices});});return true;
+        ownedHouse:!!NETWORK.villageHome&&!NETWORK.away,townChoices:activeTownHome()?.choices,
+        reward:bonus>0?(lang==='ru'?'Бонус за помощь +':'Bonus for helping +')+money(bonus):''});});return true;
   }
   if(presentation.type==='choose'){
     showOv(()=>{const staff=S.staff.map(person=>({id:person.id,label:nameOf(person)+' · '+STR[lang].roles[person.role][0]+' · '+t('lvlShort',person.lvl)}));return PptCampaignUI.choose({lang,staff});});return true;
@@ -2697,7 +2922,7 @@ function showCampaignPresentation(){
       showOv(()=>'<h2>'+(lang==='ru'?'История пройдена!':'Story complete!')+'</h2><p>'+(lang==='ru'?'От деревни до столицы — теперь у вас работает целая сеть пунктов выдачи.':'From the village to the capital, you have built a pickup point network.')+'</p><p>'+(lang==='ru'?'Сеть продолжает работать. Можно вернуться в знакомые места на одну смену или остаться в столице.':'Your network keeps working. Visit familiar places for one shift or stay in the capital.')+'</p><button class="btn" data-a="postgameStart" data-v="hub">'+(lang==='ru'?'Отправиться в путешествие':'Go on a journey')+'</button><button class="btn sec" data-a="postgameStart">'+(lang==='ru'?'Работать в столице':'Work in the capital')+'</button><button class="btn sec" data-a="menu">'+t('menu')+'</button>');return true;
     }
     if(NETWORK.campaign.chapter==='city'){
-      showOv(()=>{const ru=lang==='ru',cleared=!!NETWORK.cityMatchThree?.complete;
+      showOv(()=>{const ru=lang==='ru',cleared=citySortingDone(NETWORK);
         return '<h2>'+(ru?'Мегаполис освоен!':'City chapter complete!')+'</h2><p>'+(cleared?(ru?'Сортировочный центр готов. Пора открыть пункт на окраине столицы.':'The sorting centre is ready. It is time to open a pickup point on the capital outskirts.'):
           (ru?'Перед отъездом помоги Нике закончить три партии в сортировочном центре.':'Before leaving, help Nika finish three sorting rounds.'))+'</p><button class="btn" data-a="'+(cleared?'campaignCapitalChoose':'cityMatchThreeStart')+'">'+(cleared?(ru?'Отправиться в столицу':'Go to the capital'):
           NETWORK.cityMatchThree?(ru?'Продолжить сортировку':'Resume sorting'):(ru?'Сортировочный центр':'Sorting centre'))+'</button><button class="btn sec" data-a="menu">'+t('menu')+'</button>';
@@ -2715,8 +2940,7 @@ function campaignSceneNext(){
     const length=PptStoryContent.scene(current.id,'ru').length;
     if(current.step+1<length){current.step++;return;}
     if(current.id==='village_departure')candidate.storyPresentation={type:'choose'};
-    else if(current.id==='city_courier_intro')candidate.storyPresentation={type:'cityCourier'};
-    else if(current.id==='city_sorting_intro')candidate.storyPresentation={type:'cityMatchThree'};
+    else if(PptCampaign.cityJobOfScene(current.id)?.done===false)candidate.storyPresentation={type:CITY_JOB_FIELD[PptCampaign.cityJobOfScene(current.id).kind]};
     else if(current.id==='town_final'||current.id==='city_departure'||current.id==='city_sorting_done'||current.id==='capital_final')candidate.storyPresentation={type:'finished'};
     else {
       if(candidate.campaign.chapter==='city'){
@@ -2749,6 +2973,11 @@ function campaignInterludeId(){
   }else if(c.chapter==='city'){
     if(c.shifts>=1&&!seen('city_promotion'))return 'city_promotion';
     if(c.shifts>=3&&c.cityProgress.promotionSeen&&!c.cityProgress.technologySeen&&!seen('city_technology'))return 'city_technology';
+    // Nika asks for the delivery herself, the first time and every repeat.
+    if(['new','due'].includes(PptCampaign.cityJob(c,'courier',NETWORK.cityCourier)))
+      return PptCampaign.cityJobScene('courier',NETWORK.cityCourier?NETWORK.cityCourier.round??1:0);
+    if(['new','due'].includes(PptCampaign.cityJob(c,'sorting',NETWORK.cityMatchThree)))
+      return PptCampaign.cityJobScene('sorting',NETWORK.cityMatchThree?NETWORK.cityMatchThree.round??1:0);
     if(c.cityProgress.aiIntroduced&&(S.up.ai||0)>0&&c.shifts-c.cityProgress.lastAiTipShift>=CITY_AI_TIP_INTERVAL)
       return CITY_AI_TIPS[c.cityProgress.nextAiTipIndex];
   }else if(c.chapter==='capital'){
@@ -2763,6 +2992,8 @@ function campaignInterlude(){
   const mark=NETWORK.campaign.chapter+':'+NETWORK.campaign.shifts;
   const shown=campaignCommit(candidate=>{
     const branch=candidate.branches[0];branch.status='brief';branch.runtime=null;branch.summary=null;branch.paused=false;
+    const job=PptCampaign.cityJobOfScene(id);
+    if(job){beginCityJob(candidate,job.kind);return;}
     const tip=CITY_AI_TIPS.indexOf(id);
     if(tip>=0&&['city','capital'].includes(candidate.campaign.chapter)){
       const progress=candidate.campaign.chapter==='city'?candidate.campaign.cityProgress:candidate.campaign.capitalProgress;
@@ -2781,7 +3012,7 @@ function campaignCityChoose(){
 }
 function campaignCapitalChoose(){
   if(NETWORK?.campaign?.chapter!=='city'||NETWORK.campaign.status!=='complete'||NETWORK.storyPresentation?.type!=='finished')return;
-  if(!NETWORK.cityMatchThree?.complete){startCityMatchThree();return;}
+  if(!citySortingDone(NETWORK)){startCityMatchThree();return;}
   campaignCommit(candidate=>{candidate.storyPresentation={type:'choose'};});
 }
 function campaignFirstDayNext(){
@@ -2791,14 +3022,26 @@ function campaignFirstDayNext(){
     candidate.storyPresentation={type:'scene',id:'first_day_complete',step:0};
   });
 }
+// Orders left in the locker never hold a finished chapter: the colleague who
+// stays hands them out, and the usual locker pay of an ordinary day arrives
+// together with the departure (one saved change, so it can be paid only once).
+function lockerSettlement(state){
+  const parcels=[...(state.autoLocker?.slots||[]).filter(Boolean).map(order=>order.parcel),...(state.locker||[]).filter(Boolean)];
+  if(!parcels.length)return {count:0,pay:0};
+  const price=10*storyDayConfig(state.day,null,null,state).c.pay*(1+state.perm.pay+.06*lv('brand'))+4;
+  return {count:parcels.length,pay:parcels.reduce((sum,parcel)=>sum+Math.round((price+(parcel.f?5:0))*.8),0)};
+}
 function campaignBeginAdvance(){
   if(!NETWORK?.campaign||NETWORK.storyPresentation||mode==='play'||!campaignGoals().ready)return;
-  const center=NETWORK.campaign.chapter==='city'&&NETWORK.campaign.cityProgress?.district==='center';
-  if(center&&(S.autoLocker?.slots.some(Boolean)||S.locker.some(Boolean))){
-    if(S.autoLocker&&!S.autoLocker.closing)campaignCommit(candidate=>{candidate.branches[0].state.autoLocker.closing=true;});
-    showCampaignMap();return;
-  }
+  const center=NETWORK.campaign.chapter==='city'&&NETWORK.campaign.cityProgress?.district==='center',waiting=center?lockerSettlement(S):null;
   campaignCommit(candidate=>{
+    if(waiting?.count){
+      const state=candidate.branches[0].state;
+      if(state.autoLocker){state.autoLocker.slots.fill(null);state.autoLocker.closing=false;}
+      state.locker.fill(null);
+      candidate.cash+=waiting.pay;
+      if(candidate.totals){candidate.totals.served+=waiting.count;candidate.totals.revenue+=waiting.pay;}
+    }
     if(candidate.campaign.chapter==='village')candidate.storyPresentation={type:'scene',id:'village_departure',step:0};
     else if(candidate.campaign.chapter==='city'&&candidate.campaign.cityProgress?.district!=='center'){
       const branch=candidate.branches[0],state=branch.state;
@@ -2812,6 +3055,9 @@ function campaignBeginAdvance(){
       candidate.campaign=PptCampaign.advance(candidate.campaign,{cash:candidate.cash,staff:branch.state.staff,
         aiLevel:branch.state.up.ai||0,branchCount:candidate.branches.length,
         branches:candidate.branches.map(item=>({id:item.id,status:item.status}))}).campaign;
+      // A repeat left unfinished does not hold the departure: the task itself was done before.
+      const sorting=candidate.cityMatchThree;
+      if(city&&sorting&&!sorting.complete&&citySortingDone(candidate))candidate.cityMatchThree={complete:true,round:sorting.round,doneAt:PptCampaign.cityJobShifts(candidate.campaign,'sorting')};
       candidate.storyPresentation={type:'scene',id:capital?'capital_final':city?'city_departure':'town_final',step:0};
     }
   });
@@ -2837,11 +3083,11 @@ function campaignRescue(){
 }
 function campaignSelect(id){
   if(NETWORK.storyPresentation?.type!=='choose'||!Number.isSafeInteger(id))return;
-  if(NETWORK.campaign.chapter==='city'&&NETWORK.campaign.status==='complete'&&!NETWORK.cityMatchThree?.complete)return;
+  if(NETWORK.campaign.chapter==='city'&&NETWORK.campaign.status==='complete'&&!citySortingDone(NETWORK))return;
   const moved=campaignCommit(candidate=>{
     const branch=candidate.branches[0],toCity=candidate.campaign.chapter==='town'&&candidate.campaign.status==='complete',
       toCapital=candidate.campaign.chapter==='city'&&candidate.campaign.status==='complete';
-    if(toCapital&&!candidate.cityMatchThree?.complete)throw new Error('Sorting centre is not complete');
+    if(toCapital&&!citySortingDone(candidate))throw new Error('Sorting centre is not complete');
     const result=(toCapital?PptCampaign.beginCapital:toCity?PptCampaign.beginCity:PptCampaign.advance)(candidate.campaign,
       {cash:candidate.cash,staff:branch.state.staff,selectedId:id,aiLevel:branch.state.up.ai||0});
     // Preserve the once-per-upgrade tutorial history even for older saves
@@ -2914,6 +3160,7 @@ function campaignRetry(){
       candidate.townHome=PptTownRenovation.create();
       if(candidate.storySeen)candidate.storySeen=candidate.storySeen.filter(id=>!/^town_(?:basement|repair)_/.test(id));
     }
+    if(result.campaign.chapter==='city')for(const field of Object.values(CITY_JOB_FIELD))if(candidate[field]?.complete)candidate[field].doneAt=0;
     if(result.campaign.chapter==='capital'){
       const second=candidate.branches.find(item=>item.id===2);
       const hasOrders=second&&(second.state.locker?.some(Boolean)||second.state.autoLocker?.slots.some(Boolean));
@@ -3012,6 +3259,7 @@ function commitAwayPreparation(change){
 function applyAwayManagement(action,value){
   if(!awayManagementAvailable()||typeof value!=='string'||(action==='buy')!==(ovFn===renderAwayShop))return;
   const [id,choice]=value.split(':');
+  if(action==='candidateRole'){chooseCandidateRole(value,awayHome);return;}
   const changed=commitAwayPreparation((home,state)=>{
     if(action==='buy'){
       const item=SHOP.find(it=>it.id===id);if(!item)return false;
@@ -3023,7 +3271,7 @@ function applyAwayManagement(action,value){
       if(id==='locker'&&!state.autoLocker)state.autoLocker=PptCampaignLocker.create();
       guidePurchased(id,home);return true;
     }
-    if(action==='hire')return PptNetwork.hire(home,1,Number(id));
+    if(action==='hire')return PptNetwork.hire(home,1,Number(id),choice);
     const person=state.staff.find(x=>x.id===Number(id));if(!person)return false;
     if(action==='fire'){state.staff=state.staff.filter(x=>x!==person);return true;}
     if(action==='role'&&['cash','sort','load'].includes(choice)&&person.role!==choice){person.role=choice;return true;}
@@ -3059,7 +3307,8 @@ function showAwayBrief(){mode='brief';syncHud();
   showOv(()=>{const away=NETWORK.away,rule=PptPostgame.LEVELS[away.level];
     const locked=['robot','ai','locker'].filter(id=>(S.up[id]||0)>0&&campaignTechLocked(id)).map(id=>STR[lang].items[id][0]);
     return PptPostgameUI.brief({lang,location:away.location,level:away.level,levels:PptPostgame.LEVEL_IDS,goals:away.goals,
-      team:S.staff.map(person=>nameOf(person)+' ('+STR[lang].roles[person.role][0]+')'),hireLabel:hiringLabel(outskirtsState(awayHome),awayHome),locked,rule,bonusCap:money(rule.cap)});});}
+      team:S.staff.map(person=>nameOf(person)+' ('+STR[lang].roles[person.role][0]+')'),hireLabel:hiringLabel(outskirtsState(awayHome),awayHome),locked,rule,bonusCap:money(rule.cap),
+      radio:radioPanel(),ready:!radioPending()});});}
 function awayFinish(st,met){
   const away=NETWORK.away,stats=awayStats(st),reward=PptPostgame.reward(away.level,met,Math.max(0,st.revenue));
   away.result={met,progress:PptPostgame.progress(away.goals,stats),points:reward.points,bonus:reward.bonus,served:stats.served,personal:stats.personal,revenue:st.revenue};
@@ -3109,11 +3358,13 @@ function goalList(goal,met){const g=[t('g1',goal),t('g2'),t('g3')];
 function showLang(){showOv(()=>'<div class="stripe"></div><h1>'+t('title')+'</h1><p class="tag">'+STR.ru.pick+'</p><div class="row"><button class="btn" data-a="lang" data-v="ru">Русский</button><button class="btn" data-a="lang" data-v="en">English</button></div>');}
 function showMenu(){menuOpen=true;syncHud();showOv(()=>PptStartMenu.render({lang,hasSave}));}
 function branchPreparation(branch){
-  if(NETWORK.away)return null;
+  if(NETWORK.away)return radioPending()?'radio':null;
   const state=branch.state,day=state.day;
   if(guideChoicePending(state))return 'guide';
   if(day>=8&&(state.cardDay!==day||!state.card))return 'card';
   if(day>=8&&(day-1)%7===0&&!(state.contract&&state.contract.start===day))return 'contract';
+  // One radio for the whole network: every point waits until it is tuned.
+  if(radioPending())return 'radio';
   return null;
 }
 function networkReadiness(){branchRuntime.capture();return PptNetwork.shiftReadiness(NETWORK,branchPreparation);}
@@ -3187,7 +3438,7 @@ function showBrief(){if(NETWORK.away){showAwayBrief();return;}if(showTownWork()|
     const choiceIntro=guideChoicePending(S),disabled=choiceIntro?' disabled':'';
     const aiQuest=NETWORK?.campaign?.chapter==='city'&&NETWORK.campaign.cityProgress.technologySeen&&!(S.up.ai>0);
     let h='<p class="tag">'+t('day',calendarDay())+'</p><h2>'+(ev?t(ev):t('normal'))+'</h2>'+villageBrief();
-    h+=cityCourierButton();
+    h+=cityJobButtons();
     if(cityFreight()&&!S.xlDeliverySeen)h+='<p class="lvup">'+(lang==='ru'?'Первая XL-поставка. Освободите руки и отнесите большую коробку в секцию её цвета справа.':'First XL delivery. Empty your hands and carry the large parcel to its colour on the right.')+'</p>';
     else if(cityColdFreight()&&!S.coldDeliverySeen)h+='<p class="lvup">'+(lang==='ru'?'Первая холодная поставка. После выгрузки у коробки со снежинкой 30 секунд до порчи. Холодильник слева, мест: ':'First cold delivery. A snowflake parcel has 30 seconds outside the fridge after unloading. Fridge slots on the left: ')+S.fridge.length+'</p>';
     if(activeTownHome())h+=PptTownUI.canvas(activeTownHome().choices,'townBriefArt')+'<p class="networkHelp">'+(lang==='ru'?'Собственное помещение · аренда $0 · содержание $':'Owned premises · rent $0 · upkeep $')+PptTownRenovation.upkeep+'</p>';
@@ -3196,11 +3447,13 @@ function showBrief(){if(NETWORK.away){showAwayBrief();return;}if(showTownWork()|
     if(needCtr()){h+='<div class="cat">'+t('ctrT')+'</div><small style="color:var(--muted)">'+t('ctrHint')+'</small>'+S.ctrOpts.map(id=>{const x=ctrText(id,S.day);return '<button type="button" class="pick" data-a="ctr" data-v="'+id+'"'+disabled+'><b>'+x.name+'</b>'+x.desc+'<small>'+x.reward+'</small></button>';}).join('');}
     else if(S.contract&&S.contract.state==='active'){const x=ctrText(S.contract.id,S.contract.start,S.contract.target);h+='<div class="lvup" style="color:var(--accent)">'+t('ctrProg',x.name,fmtNum(S.contract.prog)+'/'+fmtNum(S.contract.target))+' · '+x.desc+'</div>';}
     if(needCard()){h+='<div class="cat">'+t('cardT')+'</div><small style="color:var(--muted)">'+t('cardHint')+'</small>'+S.cardOpts.map(id=>{const x=STR[lang].cards[id];return '<button type="button" class="pick'+(S.card===id?' on':'')+'" data-a="card" data-v="'+id+'"'+disabled+'><b>'+x[0]+'</b><small>'+x[1]+'</small></button>';}).join('');}
+    if(!choiceIntro)h+=radioPanel();
     const staffReady=PptNetwork.readyForFirstShift(branchRuntime.current()),readiness=networkReadiness(),ready=readiness.ready;
     let wait='';
     if(choiceIntro)wait='<small style="color:var(--muted)">'+(lang==='ru'?'Сначала прочитай подсказку рассказчика.':'Read the narrator’s tip first.')+'</small>';
     else if(!staffReady)wait=setupHelp();
     else if((needCard()&&!S.card)||needCtr())wait='<small style="color:var(--muted)">'+t('pickFirst')+'</small>';
+    else if(radioPending())wait='<small style="color:var(--muted)">'+(lang==='ru'?'Сначала выбери музыку на радио.':'Tune the radio first.')+'</small>';
     else if(!ready&&readiness.branch){
       wait='<p class="networkHelp">'+t(readiness.reason==='running'?'networkWaitRunning':'networkWaitPrepare',readiness.branch.id)+'</p>';
       if(readiness.branch.id!==NETWORK.activeId)wait+='<button class="btn sec" data-a="prepareBranch" data-v="'+readiness.branch.id+'">'+t('networkGoBranch',readiness.branch.id)+'</button>';
@@ -3305,12 +3558,18 @@ function showSummary(){if(NETWORK.away){showAwaySummary();return;}if(!journeyNor
   (d.wages?line2(t('wages'),'−'+money(d.wages),'neg'):'')+
   (d.instalment?line2(lang==='ru'?'Взнос за дом':'House instalment','−'+money(d.instalment),'neg'):'')+
   (d.debt?line2(lang==='ru'?'Остаток рассрочки':'Remaining house debt',money(d.debt)):'')+
-  '<span class="tot">'+t('net')+'</span><span class="v tot '+(d.net<0?'neg':'pos')+'">'+money(d.net)+'</span>'+(d.adReward?line2(lang==='ru'?'Бонус за рекламу':'Ad bonus','+'+money(d.adReward),'pos'):'')+line2(t('cash'),money(S.cash))+'<span>'+t('rating')+'</span><span class="v" style="color:var(--gold)">★'+displayedRating(d.rating??stars())+'</span></div>'+(d.lowWarn?'<div class="lvup" style="color:var(--bad)">'+t('lowWarn')+'</div>':'')+(d.ctrMsg?'<div class="lvup" style="color:var(--accent)">'+contractResultText(d.ctrMsg)+'</div>':'')+(d.lvUps.length?'<div class="lvup">'+d.lvUps.map(x=>typeof x==='string'?esc(x):t('lvUp',NAMES[lang][x.n],x.lvl)).join('<br>')+'</div>':'')+'</div>'+(firstDayLocked()?'<button class="btn" data-a="firstDayNext">'+(lang==='ru'?'Далее':'Next')+'</button>':journeySummaryActions());},sumData);}
+  '<span class="tot">'+t('net')+'</span><span class="v tot '+(d.net<0?'neg':'pos')+'">'+money(d.net)+'</span>'+(d.adReward?line2(lang==='ru'?'Бонус за рекламу':'Ad bonus','+'+money(d.adReward),'pos'):'')+line2(t('cash'),money(S.cash))+'<span>'+t('rating')+'</span><span class="v" style="color:var(--gold)">★'+displayedRating(d.rating??stars())+'</span></div>'+(d.lowWarn?'<div class="lvup" style="color:var(--bad)">'+t('lowWarn')+'</div>':'')+(d.ctrMsg?'<div class="lvup" style="color:var(--accent)">'+contractResultText(d.ctrMsg)+'</div>':'')+(d.lvUps.length?'<div class="lvup">'+d.lvUps.map(x=>typeof x==='string'?esc(x):t('lvUp',NAMES[lang][x.n],x.lvl)).join('<br>')+'</div>':'')+teamRoleNotice()+'</div>'+(firstDayLocked()?vkAdButton()+'<button class="btn" data-a="firstDayNext">'+(lang==='ru'?'Далее':'Next')+'</button>':journeySummaryActions());},sumData);}
+function teamRoleNotice(){
+  if(firstDayLocked()||journeyGuideActive()||NETWORK.storyPresentation||S.staff.length<2||!S.staff.every(x=>x.role==='sort'))return '';
+  const advice=PptCampaignUI.roleAdvice({lang,staff:S.staff,up:S.up});
+  return '<div class="teamRoleGuide"><b>'+(lang==='ru'?'Все сотрудники — сортировщики':'Every employee is a sorter')+'</b><p>'+esc(advice.text)+'</p><button type="button" class="btn sec" data-a="team">'+(lang==='ru'?'Посмотреть роли команды':'Review team roles')+'</button></div>';
+}
 function journeySummaryActions(){
   const stage=NETWORK?.journeyGuide,ru=lang==='ru',map=campaignMapButton(),shop='<button class="btn" data-a="shop">'+t('toShop')+'</button>';
   if(stage==='map')return '<div class="journeyGuideSticky">'+journeyPanel(ru?'Посмотрим, что нужно сделать для переезда. Открой карту и цели.':'Let’s see what it takes to move on. Open the map and goals.')+journeyHighlight(map,'campaignMap')+'</div>';
   if(stage==='shop')return '<div class="journeyGuideSticky">'+journeyPanel(ru?'Теперь найдём помощника для разгрузки. Открой магазин.':'Now let’s find someone to unload deliveries. Open the shop.')+journeyHighlight(shop,'shop')+'</div>';
-  return vkAdButton()+'<div class="summaryActions">'+villageWorkButton()+cityCourierButton()+map+shop+'</div>';
+  // The shop is the way on to the next shift; it waits for a due renovation.
+  return vkAdButton()+'<div class="summaryActions">'+villageWorkButton()+cityJobButtons()+map+(villageWork()==='repair'?'':shop)+'</div>';
 }
 // VK rewarded advert: one per shift summary, only on the player's press. The
 // bonus is a share of the shift's revenue and is written into the summary,
@@ -3318,7 +3577,7 @@ function journeySummaryActions(){
 const AD_REWARD_SHARE=.2,AD_REWARD_MIN=20;
 const adRewardAmount=summary=>Math.max(AD_REWARD_MIN,Math.round((summary?.st?.revenue||0)*AD_REWARD_SHARE/5)*5);
 function vkAdButton(){
-  if(!vkRuntime||NETWORK?.away||NETWORK?.storyPresentation||journeyGuideActive()||!sumData||sumData.adReward!==undefined||firstDayLocked())return '';
+  if(!vkRuntime||NETWORK?.away||NETWORK?.storyPresentation||journeyGuideActive()||!sumData||sumData.adReward!==undefined)return '';
   const state=vkRuntime.adState(),ru=lang==='ru';
   if(state==='showing')return '<button class="btn sec vkAd" disabled>'+(ru?'Реклама загружается…':'Loading the ad…')+'</button>';
   if(state!=='ready')return '';
@@ -3445,7 +3704,7 @@ function guideItemPanel(hint){
   // to the item's name and its useful explanation.
   const introduced=Array.isArray(NETWORK?.guideSeen)&&NETWORK.guideSeen.some(key=>guideItemId(key));
   const lead=introduced?'<b>'+name+':</b> ':t('guideUpgrade',name)+' ';
-  return '<section class="guidePanel guidePulse" role="region" aria-label="'+t('guideNarrator')+'">'+guideNarratorHeader()+'<p>'+lead+explanation+'</p><button type="button" class="guideAck" data-a="guideUpgrade" data-v="'+hint.key+'">'+t('guideUnderstood')+'</button></section>';
+  return '<section class="guidePanel'+(shopHighlight(shopOffer(hint.it),null,true)?' guidePulse':'')+'" role="region" aria-label="'+t('guideNarrator')+'">'+guideNarratorHeader()+'<p>'+lead+explanation+'</p><button type="button" class="guideAck" data-a="guideUpgrade" data-v="'+hint.key+'">'+t('guideUnderstood')+'</button></section>';
 }
 // Story chapters without automation use the softened rush; describe what the player will actually meet.
 function eventDescription(ev){return ev==='bf'&&campaignTechLocked('robot')?t('bfDStory'):t(ev+'D');}
@@ -3502,18 +3761,22 @@ function waitingItem(home,featured){
   const offer=next?shopOffer(next,home):{level:1,day:1,price:0,lock:'owned',canBuy:false};
   const have=owned.length?'<br>'+t('waitingHave',owned.map(it=>item(it.id)[0].toLocaleLowerCase(lang)).join(', ')):'';
   const then=next?'<br>'+t('waitingNext',item(next.id)[0].toLocaleLowerCase(lang),item(next.id)[1]):'';
-  return '<div class="item'+(featured?.it.part||next&&shopNew(offer,home)?' itemNew':'')+'" data-item="waiting"><b>'+name+' <small style="font-weight:700">'+t('lvl',owned.length,WAITING.length)+'</small></b>'+
+  return '<div class="item'+(shopHighlight(offer,home,!!featured?.it.part)?' itemNew':'')+'" data-item="waiting"><b>'+name+' <small style="font-weight:700">'+t('lvl',owned.length,WAITING.length)+'</small></b>'+
     shopBtn(next||WAITING.at(-1),offer,!!home)+'<small>'+about+have+then+'</small></div>';
 }
 // New in the shop: this upgrade or its next level has opened today.
 const shopNew=(offer,home)=>!home&&!offer.lock&&offer.day>1&&offer.day===calendarDay();
+// A pulsing offer must have an enabled purchase button, including during onboarding.
+function shopHighlight(offer,home,featured=false){
+  return offer.canBuy&&!(journeyGuideActive()&&['team','shop_intro'].includes(NETWORK.journeyGuide))&&(featured||shopNew(offer,home));
+}
 function shopItems(home=null,featured=null){
   let h='';
   for(const cat of ['staff','storage','auto','comfort','growth']){h+='<div class="cat">'+STR[lang].cats[cat]+'</div>';
     for(const it of SHOP.filter(x=>x.cat===cat)){
       if(it.part){if(it===WAITING[0])h+=waitingItem(home,featured);continue;}
       const offer=shopOffer(it,home),max=it.p.length,nm=it.id==='locker'&&storyLockerAvailable()?[STR[lang].items.locker[0],storyLockerExplanation()]:STR[lang].items[it.id];
-      h+='<div class="item'+(featured?.it.id===it.id||shopNew(offer,home)?' itemNew':'')+'"><b>'+nm[0]+(max>1?' <small style="font-weight:700">'+t('lvl',offer.level,max)+'</small>':'')+'</b>'+shopBtn(it,offer,!!home)+'<small>'+nm[1]+'</small></div>';}}
+      h+='<div class="item'+(shopHighlight(offer,home,featured?.it.id===it.id)?' itemNew':'')+'"><b>'+nm[0]+(max>1?' <small style="font-weight:700">'+t('lvl',offer.level,max)+'</small>':'')+'</b>'+shopBtn(it,offer,!!home)+'<small>'+nm[1]+'</small></div>';}}
   return h;
 }
 function hiringLabel(state,network){
@@ -3533,12 +3796,21 @@ function showShop(){if(!journeyGuideActive())guideDiscover();if(loadFailed)retur
   return h+shopItems(null,featured)+(training||intro?'':'<button class="btn" data-a="next">'+t('next',calendarDay())+'</button>');});}
 const dots=n=>'<i>'+'●'.repeat(n)+'</i>'+'○'.repeat(5-n);
 const setupMissingRoles=()=>['cash','load'].filter(role=>!S.staff.some(person=>person.role===role));
+function chooseCandidateRole(value,home=null){
+  const [id,role]=String(value).split(':'),state=home?outskirtsState(home):S;
+  const person=state.cands.find(candidate=>candidate.id===Number(id));
+  if(!person||!['load','sort','cash'].includes(role)||(journeyGuideActive()&&role!=='load'))return;
+  candidateRoles.set(person,role);
+  keepCardScroll(home?()=>openAwayManagement(false):showTeam);
+  ov.querySelector('[data-a="candidateRole"][data-v="'+person.id+':'+role+'"]')?.focus?.({preventScroll:true});
+}
 function staffCard(x,hired,home=null){const tr=STR[lang].traits[x.trait],careful=x.trait==='careful';
   const state=home?outskirtsState(home):S,room=PptNetwork.staffSlots(state,home||NETWORK),cash=home?home.cash:state.cash;
-  let h='<div class="scard"><div class="row" style="justify-content:space-between;align-items:baseline"><b>'+nameOf(x)+' · '+t('lvlShort',x.lvl)+'</b><span class="pos" style="font-weight:800">'+money(wage(x))+t('perDay')+'</span></div>'+
-  '<small><b style="color:var(--ink)">'+tr[0]+'</b> — '+tr[1]+'</small><div class="stats"><span>'+t('spd')+' '+dots(x.spd)+'</span><span>'+t('acc')+' '+(careful?'<i>'+t('accPerfect')+'</i>':dots(x.acc))+'</span></div>'+(careful?'<small style="font-size:11px">'+t('accBaseWage',x.acc)+'</small>':'');
+  const trainingCandidate=!hired&&journeyGuideActive();
+  const details='<small><b style="color:var(--ink)">'+tr[0]+'</b> — '+tr[1]+'</small><div class="stats"><span>'+t('spd')+' '+dots(x.spd)+'</span><span>'+t('acc')+' '+(careful?'<i>'+t('accPerfect')+'</i>':dots(x.acc))+'</span></div>'+(careful?'<small style="font-size:11px">'+t('accBaseWage',x.acc)+'</small>':'');
+  let h='<div class="scard"><div class="row" style="justify-content:space-between;align-items:baseline"><b>'+nameOf(x)+' · '+t('lvlShort',x.lvl)+'</b><span class="pos" style="font-weight:800">'+money(wage(x))+t('perDay')+'</span></div>'+(trainingCandidate?'':details);
   if(hired){
-    h+='<div class="roles">'+['load','sort','cash'].map(r=>'<button type="button" class="rbtn'+(x.role===r?' on':'')+'" '+(journeyGuideActive()&&r==='load'?'data-guide-highlight="true" ':'')+'data-a="role" data-v="'+x.id+':'+r+'"'+(journeyGuideActive()&&r!=='load'?' disabled':'')+'>'+STR[lang].roles[r][0]+'</button>').join('')+'</div><small>'+STR[lang].roles[x.role][1]+'</small>';
+    h+='<div class="roles" aria-label="'+(lang==='ru'?'Выбери роль сотрудника':'Choose this employee’s role')+'">'+['load','sort','cash'].map(r=>'<button type="button" aria-pressed="'+(x.role===r)+'" class="rbtn'+(x.role===r?' on':'')+'" '+(journeyGuideActive()&&r==='load'?'data-guide-highlight="true" ':'')+'data-a="role" data-v="'+x.id+':'+r+'"'+(journeyGuideActive()&&r!=='load'?' disabled':'')+'>'+STR[lang].roles[r][0]+'</button>').join('')+'</div><small>'+STR[lang].roles[x.role][1]+'</small>';
     const missing=setupMissingRoles();
     if(!home&&x.role==='sort'&&branchRuntime.current().id===2&&S.day===1&&S.staff.length>=slots()&&missing.length)
       h+='<small class="networkHelp">'+t('setupSwitch',STR[lang].roles[missing[0]][0])+'</small>';
@@ -3546,22 +3818,23 @@ function staffCard(x,hired,home=null){const tr=STR[lang].traits[x.trait],careful
       h+='<button type="button" class="hire" data-a="awayTrain" data-v="'+x.id+':'+x.spd+'"'+(x.spd>=5||cash<wage(x)?' disabled':'')+'>'+
         (x.spd>=5?w.maxSpeed:w.training+' '+x.spd+' → '+(x.spd+1)+' · '+money(wage(x)))+'</button>';}
     if(!journeyGuideActive())h+='<button type="button" class="fire" data-a="fire" data-v="'+x.id+'">'+t('fire')+'</button>';}
-  else{const full=state.staff.length>=room||(journeyGuideActive()&&state.staff.length>0),poor=cash<wage(x);
-    h+='<small>'+(journeyGuideActive()?(lang==='ru'?'Роль назначим после найма':'Assign a role after hiring'):(lang==='ru'?'Роль: ':'Role: ')+STR[lang].roles[x.role][0])+'</small><button type="button" class="hire" '+(journeyGuideActive()&&!full&&!poor?'data-guide-highlight="true" ':'')+'data-a="hire" data-v="'+x.id+'"'+(full||poor?' disabled':'')+'>'+t('hire')+' · '+money(wage(x))+'</button>';
+  else{const full=state.staff.length>=room||(journeyGuideActive()&&state.staff.length>0),poor=cash<wage(x),selected=candidateRoles.get(x);
+    h+='<fieldset class="candidateRoles"><legend>'+(lang==='ru'?'Должность при найме':'Choose a job before hiring')+'</legend><div class="roles">'+['load','sort','cash'].map(role=>'<button type="button" class="rbtn'+(selected===role?' on':'')+'" aria-pressed="'+(selected===role)+'" '+(journeyGuideActive()&&!selected&&!full&&!poor&&role==='load'?'data-guide-highlight="true" ':'')+'data-a="candidateRole" data-v="'+x.id+':'+role+'"'+(journeyGuideActive()&&role!=='load'?' disabled':'')+'>'+STR[lang].roles[role][0]+'</button>').join('')+'</div><small class="candidateRoleDescription">'+(selected?STR[lang].roles[selected][1]:(lang==='ru'?'Выбери, чем будет заниматься сотрудник.':'Choose what this employee will do.'))+'</small></fieldset>'+
+      '<button type="button" class="hire" '+(journeyGuideActive()&&selected&&!full&&!poor?'data-guide-highlight="true" ':'')+'data-a="hire" data-v="'+x.id+(selected?':'+selected:'')+'"'+(full||poor||!selected?' disabled':'')+'>'+t('hire')+' · '+money(wage(x))+'</button>';
     if(full||poor)h+='<small class="networkHelp">'+(full?t('hireFull',state.staff.length,room):t('hireFunds'))+'</small>';}
-  return h+'</div>';}
+  return h+(trainingCandidate?details:'')+'</div>';}
 function showTeam(){mode='team';PptNetwork.ensureSetupCandidates(S);if(slots()>0&&S.staff.length<slots()&&!S.cands.length){S.cands=[genCand(),genCand(),genCand()];save();}
   if(NETWORK?.journeyGuide==='team'&&journeyGuideActive()&&S.staff.some(person=>person.role==='load')){if(!journeySet('return_shop'))return;}
   showOv(()=>{const training=journeyGuideActive()&&NETWORK.journeyGuide==='team',poor=training&&!S.staff.length&&!S.cands.some(person=>S.cash>=wage(person));
-    if(NETWORK?.journeyGuide==='return_shop'&&journeyGuideActive())return '<div class="journeyGuideTeam"><h2>'+(lang==='ru'?'Команда':'Team')+'</h2>'+journeyPanel(lang==='ru'?'Отлично, грузчик готов помочь! Теперь вернёмся в магазин и посмотрим, как развивать пункт.':'Great, your loader is ready to help! Now let’s return to the shop and see how to improve your pickup point.')+'<button class="btn" data-guide-highlight="true" data-a="shop">'+t('backShop')+'</button></div>';
+    if(NETWORK?.journeyGuide==='return_shop'&&journeyGuideActive())return '<div class="journeyGuideTeam"><h2>'+(lang==='ru'?'Команда':'Team')+'</h2>'+journeyPanel(lang==='ru'?'Грузчик разгружает машину и помогает с полками, а заказы выдаёшь ты. Теперь вернёмся в магазин.':'Your loader unloads trucks and helps stock shelves; you still serve customers. Return to the shop to continue.')+'<button class="btn" data-guide-highlight="true" data-a="shop">'+t('backShop')+'</button></div>';
     if(training){
-      const help=journeyPanel(S.staff.length?(lang==='ru'?'Назначь сотруднику роль грузчика: он поможет разгружать машину.':'Assign the loader role: this worker will help unload trucks.'):(poor?(lang==='ru'?'Пока не хватает денег на найм. Проведи ещё смену и вернись сюда.':'You need more cash to hire. Work another shift, then come back.'):(lang==='ru'?'Найми сотрудника и назначь грузчиком. Зарплата платится при найме и после каждой смены.':'Hire an employee and assign them as loader. Wages are paid at hiring and after each shift.')));
+      const help=journeyPanel(S.staff.length?(lang==='ru'?'Назначь сотруднику роль грузчика: он поможет разгружать машину.':'Assign the loader role: this worker will help unload trucks.'):(poor?(lang==='ru'?'Пока не хватает денег на найм. Проведи ещё смену и вернись сюда.':'You need more cash to hire. Work another shift, then come back.'):(lang==='ru'?'Сначала выбери должность грузчика, затем найми сотрудника. Зарплата платится при найме и после каждой смены.':'Choose the loader job, then hire the employee. Wages are paid at hiring and after each shift.')));
       return '<div class="journeyGuideTeam"><div class="row" style="justify-content:space-between;align-items:baseline"><h2>'+(lang==='ru'?'Команда':'Team')+'</h2><b style="color:var(--good)">'+money(S.cash)+'</b></div>'+help+
         (poor?'<button class="btn" data-guide-highlight="true" data-a="guideEarn">'+(lang==='ru'?'Провести смену':'Work a shift')+'</button>':'')+
         (S.staff.length?S.staff.map(x=>staffCard(x,true)).join(''):S.cands.map((person,index)=>({person,index})).sort((a,b)=>Number(S.cash>=wage(b.person))-Number(S.cash>=wage(a.person))||a.index-b.index).map(({person})=>staffCard(person,false)).join(''))+'</div>';
     }
     return '<div class="row" style="justify-content:space-between;align-items:baseline"><h2>'+t('team')+'</h2><b style="color:var(--good)">'+money(S.cash)+'</b></div><small style="color:var(--muted)">'+t('slotsTxt',S.staff.length,slots())+'</small><p style="margin:5px 0 10px;color:var(--muted);font-size:12px;line-height:1.4">'+t('teamHelp')+'</p>'+(!PptNetwork.readyForFirstShift(branchRuntime.current())?setupHelp(false):branchRuntime.current().id===2&&S.day===1?'<p class="networkHelp">'+t('setupReady')+'</p>':'')+
-    (S.staff.length?S.staff.map(x=>staffCard(x,true)).join(''):'<p>'+t('teamEmpty')+'</p>')+'<div class="cat">'+t('cands')+'</div>'+S.cands.map(x=>staffCard(x,false)).join('')+
+    PptCampaignUI.teamGuide({lang,staff:S.staff,up:S.up})+(S.staff.length?S.staff.map(x=>staffCard(x,true)).join(''):'<p>'+t('teamEmpty')+'</p>')+'<div class="cat">'+t('cands')+'</div>'+S.cands.map(x=>staffCard(x,false)).join('')+
     '<button class="btn sec" data-a="shop">'+t('backShop')+'</button><button class="btn" data-a="next">'+t('next',calendarDay())+'</button>';});}
 function showOver(){syncHud();showOv(()=>'<div class="stripe"></div><h2>'+t('over')+'</h2><p>'+t(sumData.why)+' '+t('reached',S.day)+'</p>'+NETWORK.branches.filter(b=>b.id!==NETWORK.activeId&&b.status!=='over').map(b=>'<button class="btn" data-a="branch" data-v="'+b.id+'">'+(lang==='ru'?'Перейти в ПВЗ ':'Go to branch ')+b.id+'</button>').join('')+(NETWORK.campaign?'<p>'+(lang==='ru'?'Часть денег потеряна. Можно начать последнюю главу заново.':'You lost some money. You can restart the current chapter.')+'</p><button class="btn" data-a="campaignRetry">'+(lang==='ru'?'Начать главу заново':'Restart chapter')+'</button>':'<button class="btn sec" data-a="restart">'+(lang==='ru'?'Начать новую сеть':'Start a new network')+'</button>'));}
 
@@ -3651,7 +3924,7 @@ function attachNetwork(network){
   // A legacy city save could already be at the staff-choice screen. The task
   // is now a mandatory city finale; bring that save back to the departure
   // screen without touching staff, cash or the completed city progress.
-  if(NETWORK.campaign?.chapter==='city'&&NETWORK.campaign.status==='complete'&&NETWORK.storyPresentation?.type==='choose'&&!NETWORK.cityMatchThree?.complete)NETWORK.storyPresentation={type:'finished'};
+  if(NETWORK.campaign?.chapter==='city'&&NETWORK.campaign.status==='complete'&&NETWORK.storyPresentation?.type==='choose'&&!citySortingDone(NETWORK))NETWORK.storyPresentation={type:'finished'};
   repairRestoredVisitorLooks(NETWORK);
   branchRuntime=PptBranchRuntime.create({
     read:()=>({S,G,mode,sumData,paused}),
@@ -3710,6 +3983,7 @@ function selectBranch(id){
   branchRuntime.capture();NETWORK.activeId=id;
   branchRuntime.bind(NETWORK.branches.find(branch=>branch.id===id));
   updateLayout();presentBranch();save();uiCue('tick');
+  telemetryRecord('branch_change',()=>({state:telemetryState()}));
 }
 function presentBranch(){
   if(!menuOpen&&!journeyNormalizeEarly())return;
@@ -3845,7 +4119,7 @@ $('bExpand').addEventListener('click',openSecond);
 $('bCancelExpansion').addEventListener('click',confirmExpansion);
 
 // ---------- loop ----------
-function fit(){const dpr=window.devicePixelRatio||1;
+function fit(){const dpr=Math.min(window.devicePixelRatio||1,globalThis.navigator?.deviceMemory<=4?1.5:2);
   $('app').classList.toggle('hasAutoLocker',!!NETWORK?.branches?.some(branch=>branch.state?.autoLocker&&!branch.state.locker.some(Boolean)&&(branch.status!=='play'||!!branch.runtime?.autoLocker)));
   for(const view of views){
   const sw=view.scene.clientWidth,sh=view.scene.clientHeight;if(!sw||!sh)continue;
@@ -3870,10 +4144,11 @@ function renderBranches(){
 }
 new ResizeObserver(fit).observe($('stage'));
 for(const view of views)new ResizeObserver(fit).observe(view.scene);
-let last=performance.now(),hudT=0,saveT=5;
+let last=performance.now(),hudT=0,saveT=5,lastPaint=0;
 function syncVisibilityPause(){
   const hidden=!!document.hidden;
   if(hidden===!!releaseHiddenPause)return;
+  telemetryRecord(hidden?'session_hidden':'session_visible',()=>({state:telemetryState()}));
   resetFrameClock=true;
   if(hidden){
     stopContractFx();
@@ -3896,6 +4171,7 @@ function frame(now){
   try{if(!frameFailed)runFrame(now);}
   catch(error){
     frameFailed=true;loadFailed=true;
+    telemetryRecord('runtime_error',()=>({kind:'frame_failed',error:globalThis.PptTelemetry?.errorDetails(error),state:telemetryState()}));
     try{console.error('Frame failed:',error);}catch{}
     try{settingsOpen=false;showFrameError();}catch{}
     try{syncAudio();}catch{}
@@ -3907,12 +4183,16 @@ function runFrame(now){
   // Never feed a negative or non-finite delta to the simulation.
   if(!Number.isFinite(now))now=performance.now();
   if(globalThis.PptDebugSession?.covered){last=now;return;}
+  telemetryCall('frame',now,!document.hidden&&!resetFrameClock&&!externallyPaused()&&!networkPaused&&!paused&&!menuOpen&&mode==='play'&&!NETWORK.storyPresentation);
   syncAudio();
   const dt=externallyPaused()||resetFrameClock?0:Math.max(0,Math.min(.05,(now-last)/1000));
   last=Math.max(last,now);resetFrameClock=false;
   if(!loadFailed)tickNetwork(dt);
   tickDialogueTyping(dt);
-  renderBranches();
+  // Full-screen activities cover the warehouse. Do not repaint it underneath
+  // an iframe; idle menus and paused scenes need only an occasional refresh.
+  const covered=!!NETWORK.storyPresentation||menuOpen;
+  if(!covered&&(!paused&&!networkPaused&&!externallyPaused()||now-lastPaint>=100)){renderBranches();lastPaint=now;}
   // Fade the entire viewport, not just the canvas. Menus, pause and storage
   // recovery remain readable and the overlay never intercepts input.
   $('storyFade').style.opacity=(!loadFailed&&!menuOpen&&!settingsOpen&&!networkPaused&&!paused&&!externallyPaused()&&mode==='play'&&G?.storyLive)?String(storyLiveFade(G.storyLive)):'0';
@@ -3920,6 +4200,8 @@ function runFrame(now){
   if(!menuOpen&&!loadFailed){saveT-=dt;if(saveT<=0){save();saveT=5;}}
 }
 initNetwork();
+telemetryRecord('session_start',()=>({state:telemetryState(),hasSave,loadFailed,language:lang}));
+globalThis.PptTelemetryStatus=()=>telemetry?.status()||{enabled:false};
 syncHud();
 function showLoadFailed(setAsideFailed=false){showOv(()=>'<h2>'+(lang==='ru'?'Сохранение не загружено':'Save could not be loaded')+'</h2><p>'+(lang==='ru'?'Исходные данные сохранены. Запись отключена, чтобы не заменить их новой игрой.':'The original data is intact. Saving is disabled to avoid replacing it with a new game.')+'</p>'+(setAsideFailed?'<p class="networkHelp">'+(lang==='ru'?'Не удалось отложить сохранение. Данные не изменены.':'The save could not be set aside. Nothing was changed.')+'</p>':'')+'<button class="btn" data-a="retry">'+(lang==='ru'?'Повторить загрузку':'Retry loading')+'</button><button class="btn sec" data-a="discardSave">'+(lang==='ru'?'Начать новую игру':'Start a new game')+'</button>');}
 if(loadFailed)showLoadFailed();

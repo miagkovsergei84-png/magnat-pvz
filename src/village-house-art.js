@@ -168,30 +168,6 @@ globalThis.PptVillageHouseArt=(()=>{
     bakery:{pendants:[25,335],radio:[302,59],barn:[122,266],garden:[306,47],sign:[304,94]},
     station:{pendants:[58,335],radio:[306,69],barn:[125,249],garden:[306,48],sign:[304,94]}
   };
-  const timerSites={
-    linden:{centers:[.370,.457,.543,.630],cy:.627,font:12},
-    bakery:{centers:[.770,.813,.856,.899],cy:.528,font:8.5},
-    station:{centers:[.793,.839,.885,.931],cy:.580,font:8.5}
-  };
-  function indicators(ctx,house,runtime,comfort){
-    const timer=timerSites[house],cy=timer.cy;
-    let centers=timer.centers,font=timer.font;
-    if(runtime?.q.length===5){
-      const gap=centers[1]-centers[0],left=centers[0]-gap*.49,width=gap*3.98;
-      centers=Array.from({length:5},(_,i)=>left+width*(i+.5)/5);
-      ctx.fillStyle='#515749';ctx.fillRect(left*360,cy*120-9,width*360,18);
-      ctx.fillStyle='#26312b';for(const x of centers)ctx.fillRect(x*360-width*36+1,cy*120-7.8,width*72-2,15.6);
-      font=Math.min(font,width*360/5*.7);
-    }else if(house==='station'){
-      ctx.fillStyle='#4e554a';ctx.fillRect(278,58,65,24);
-      ctx.fillStyle='#252f2b';for(const x of centers)ctx.fillRect(x*360-7,cy*120-8,14,16);
-    }
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+font+'px sans-serif';ctx.fillStyle='#fff2c6';
-    centers.forEach((x,i)=>{
-      const first=runtime?.q[i]?.[0];
-      ctx.fillText(first?String(Math.max(0,Math.ceil(first.pt/comfort))):'–',x*360,cy*120);
-    });
-  }
   function circle(ctx,x,y,r,color){
     ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
   }
@@ -247,19 +223,18 @@ globalThis.PptVillageHouseArt=(()=>{
       part(1080,330,1340,549,x+23,y-1,9,7.6);part(1580,26,2138,672,x-12,y-14,24,28);
     }
   }
-  function paintWall(ctx,home,top,height,runtime,comfort){
+  function paintWall(ctx,home,top,height,runtime){
     const wall=picture(preview(home.house,1,home.choices[1]));
     ctx.save();ctx.translate(0,top);ctx.scale(1,height/120);
     if(wall)ctx.drawImage(wall,0,0,360,120);
-    if(home.choices[1]==='office')indicators(ctx,home.house,runtime,comfort);
     paintLights(ctx,home,runtime);
     ctx.restore();
   }
-  function room(ctx,home,extension,runtime,comfort){
+  function room(ctx,home,extension,runtime){
     const wallHeight=Math.min(120,extension-5);
     const floor=picture(preview(home.house,2,home.choices[2]));
     if(floor)ctx.drawImage(floor,0,-5,360,528);
-    paintWall(ctx,home,-5-wallHeight,wallHeight,runtime,comfort);
+    paintWall(ctx,home,-5-wallHeight,wallHeight,runtime);
     if(runtime && runtime.houseFaultUntil>runtime.clock){
       ctx.fillStyle='rgba(32,36,43,.44)';ctx.fillRect(0,-5-wallHeight,360,528+wallHeight);
     }
@@ -282,7 +257,7 @@ globalThis.PptVillageHouseArt=(()=>{
     drawInstallationHoist(ctx,home,hoistProgress);
     if(installationHeight(level)===exteriorHeight)return;
     const wall=level===3?65:113;
-    paintWall(ctx,home,exteriorHeight,wall,null,1);
+    paintWall(ctx,home,exteriorHeight,wall,null);
     const top=exteriorHeight+wall,height=480-top;
     const floor=picture(preview(home.house,2,home.choices[2]));
     if(floor){

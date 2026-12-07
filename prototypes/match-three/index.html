@@ -103,6 +103,9 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
 .helper-placeholder .training-placeholder{display:none}
 .arcade.is-training .helper-placeholder .training-placeholder{display:block}
 .arcade.is-training .helper-placeholder .battle-placeholder{display:none}
+.arcade.is-repeat .helper-placeholder .training-placeholder{display:block}
+.arcade.is-repeat .helper-placeholder .battle-placeholder{display:none}
+.arcade.is-repeat .levels{visibility:hidden}
 .controls{display:flex;align-items:center;gap:5px;padding:4px 6px;background:linear-gradient(#263649,#1c2a3a)}
 .controls button{min-height:34px;padding:4px 7px;font-size:11px;white-space:nowrap}
 .message{flex:1;min-width:0;max-height:100%;overflow:auto;font-size:11px;line-height:1.22;color:#d5dfeb;scrollbar-width:thin}
@@ -110,7 +113,7 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
 .controls:has(#campaignRetrySave:not([hidden])) #hint,.controls:has(#campaignRetrySave:not([hidden])) #restart{display:none}
 #campaignSaveStatus{flex:1;min-width:0;max-height:100%;overflow:auto;font-size:11px;color:#ffdba6;line-height:1.2}
 #campaignExit{background:#293d50;color:#dbe5ef}
-.gold{background:linear-gradient(#ffd485,#eab25c);border-color:#e6bd80;color:#362410;box-shadow:0 2px 0 #9f6e33}
+.gold{background:linear-gradient(#ffd485,#eab25c);border-color:#e6bd80;color:#362410;box-shadow:0 2px 0 #9f6e33}.ad{background:linear-gradient(#a6efc2,#41b87c);border-color:#8fdcae;color:#0d2a1b;box-shadow:0 2px 0 #23764b}
 .fine-guide{color:#b8c8d7;font-size:11px;line-height:1.35;padding:1px 6px 3px}
 .fine-guide summary{text-align:center;cursor:pointer;font-weight:800;color:#c5d2df;font-size:11px;min-height:20px}
 .fine-guide ul{margin:5px 0 0;padding:7px 5px 6px 20px;background:#172432;border:1px solid #425268;border-radius:9px}
@@ -131,6 +134,8 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
    width and shrinks only when the screen is too low for the smallest panels;
    the panels share the height left over (--spare). Track sizes depend on the
    viewport alone, so the board stays still in every stage and exercise.
+   The texts and the helpers lie under the board: its lower rows are far from the
+   edge of the screen, where a swipe up belongs to the phone and can close the game.
    Measured in tests/browser-match-three-fit-20261125.cjs. */
 @media(max-width:759px),(max-height:739px),(orientation:portrait){
   html,body{height:100%}
@@ -149,8 +154,8 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
     --dock-h:clamp(0px,(var(--spare) - 80px)*99,14px);
     --controls-h:calc(min(44px + var(--spare)*.9,74px) + clamp(0px,(var(--spare) - 90px)*.25,8px));
     width:100%;max-width:442px;height:calc(var(--vh) - 2*var(--pad));align-content:space-between;
-    grid-template-rows:var(--hud-h) var(--levels-h) var(--goals-h) minmax(56px,128px) var(--helpers-h) var(--board-h) var(--dock-h) var(--controls-h);
-    grid-template-areas:"hud" "levels" "goals" "brief" "helpers" "board" "dock" "controls"}
+    grid-template-rows:var(--hud-h) var(--levels-h) var(--goals-h) var(--board-h) var(--dock-h) minmax(56px,128px) var(--helpers-h) var(--controls-h);
+    grid-template-areas:"hud" "levels" "goals" "board" "dock" "brief" "helpers" "controls"}
   .board{width:var(--board-w);justify-self:center}
   .goals,.brief-slot,.helper-slot,.controls,.hud{container-type:size}
   .brief-slot{height:auto;align-self:stretch}
@@ -164,6 +169,7 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
   .arcade:has([data-level="0"][aria-pressed=true]) .phase::after{content:' · 1/3'}
   .arcade:has([data-level="1"][aria-pressed=true]) .phase::after{content:' · 2/3'}
   .arcade:has([data-level="2"][aria-pressed=true]) .phase::after{content:' · 3/3'}
+  .arcade.is-repeat .phase.phase::after{content:none}
 
   .hud{padding:1px 3px 1px 9px;gap:6px}
   .identity .eyebrow{margin-bottom:0;flex-wrap:nowrap}
@@ -174,6 +180,7 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
   .moves b{margin:0;font-size:19px}
   .moves .stars{bottom:-4px}
   .fine-guide{grid-area:hud;justify-self:end;align-self:center;min-height:0;margin-right:88px;padding:0;z-index:3}
+  .arcade:has(#campaignQuit:not([hidden])) .fine-guide{margin-right:124px}
   .fine-guide summary{position:relative;display:block;box-sizing:border-box;width:38px;height:calc(var(--hud-h) - 4px);max-height:40px;min-height:30px;font-size:0;list-style:none;border:1px solid #62758b;border-radius:9px;background:#344555;touch-action:manipulation}
   .fine-guide summary::-webkit-details-marker{display:none}
   .fine-guide summary::before{content:'?';position:absolute;inset:0;display:grid;place-items:center;font-size:17px;line-height:1;font-weight:900;color:#ffdf9e}
@@ -252,10 +259,10 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
 }
 @media(max-width:360px){body{--pad:6px}}
 /* A low wide window (a phone or a small tablet on its side): the board takes
-   the height, every panel stands beside it. */
+   the height but for a strip at the bottom edge, every panel stands beside it. */
 @media(orientation:landscape) and (max-height:739px){
-  .arcade{--rail-w:min(380px,100vw - 2*var(--pad) - var(--board-w) - 8px);
-    --board-w:min(520px,(var(--vh) - 2*var(--pad))*.875,100vw - 2*var(--pad) - 268px);
+  .arcade{--safe:24px;--rail-w:min(380px,100vw - 2*var(--pad) - var(--board-w) - 8px);
+    --board-w:min(520px,(var(--vh) - 2*var(--pad) - var(--safe))*.875,100vw - 2*var(--pad) - 268px);
     --spare:max(0px,var(--vh) - 2*var(--pad) - 222px);
     --dock-h:0px;
     max-width:none;column-gap:8px;justify-content:center;align-content:start;
@@ -266,14 +273,27 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
   .dock-slot{display:none}
   .fine-guide ul{left:auto;right:max(var(--pad),(100vw - var(--board-w) - 8px - var(--rail-w))/2);width:var(--rail-w);margin:0}
 }
+/* The exit icon leaves the sorting for good, so it asks first. It takes no room from the board. */
+.quit-icon{flex:none;align-self:center;display:grid;place-items:center;width:auto;min-height:44px;padding:4px 7px;border-radius:9px;border:1px solid #65717b;background:#111e2c;color:#dbe5ef;font-size:11px;line-height:1}
+.quit-icon[hidden]{display:none}
+/* Preserve the header's original combined width: 50 px for moves and 60 px
+   for the labelled skip button, instead of 80 px plus the old 30 px icon.
+   The help button can keep its reserved position without covering either. */
+@media(max-width:759px),(max-height:739px),(orientation:portrait){
+  .arcade:has(#campaignQuit:not([hidden])) .moves{width:50px;min-width:50px;flex:none;flex-direction:column;gap:0}
+  .arcade:has(#campaignQuit:not([hidden])) .moves b{font-size:18px}
+  #campaignQuit{width:60px;height:calc(var(--hud-h) - 4px);min-height:30px;padding:2px 4px}
+}
+.quit-confirm{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:16px;background:#101926d9}
+.quit-confirm[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}button.tutorial-focus:not(:disabled),.training-cell-cue::before{animation-duration:1.5s}}
 </style><script>(()=>{const fit=()=>{const w=innerWidth,h=innerHeight;document.documentElement.style.setProperty('--s',w>=600&&h>=w?String(Math.max(1,Math.min(w/458,h/790))):'1');};addEventListener('resize',fit);fit();})();</script></head><body>
 <main class="arcade">
 <div class="board-column">
-<header class="hud"><div class="identity"><div class="eyebrow"><span class="brand">МАГНАТ ПВЗ</span><span id="phase" class="phase">БОЕВАЯ ПАРТИЯ</span></div><h1 id="stageName">Сортировочный центр</h1></div><div class="moves"><small>ХОДЫ</small><b id="moves">32</b><span class="stars" id="stars" aria-label="Звёзды">☆☆☆</span></div></header>
+<header class="hud"><div class="identity"><div class="eyebrow"><span class="brand">МАГНАТ ПВЗ</span><span id="phase" class="phase">БОЕВАЯ ПАРТИЯ</span></div><h1 id="stageName">Сортировочный центр</h1></div><div class="moves"><small>ХОДЫ</small><b id="moves">32</b><span class="stars" id="stars" aria-label="Звёзды">☆☆☆</span></div><button id="campaignQuit" class="quit-icon" type="button" aria-label="Выйти без бонуса" hidden><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button></header>
 <nav class="levels" aria-label="Этапы"><button data-level="0" aria-pressed="true">1. Партия</button><button data-level="1" aria-pressed="false">2. Возвраты</button><button data-level="2" aria-pressed="false">3. Завал</button></nav>
 <section class="goals" aria-label="Задачи партии"><div class="goal" id="normalGoal" title="Сортируй одинаковые по цвету и знаку коробки"><canvas id="normalIcon" width="56" height="56" aria-hidden="true"></canvas><span class="goal-label">Собрать посылки</span><b id="normal">0/120</b></div><div class="goal" id="retGoal" hidden title="Опусти возвраты до нижней линии"><canvas id="returnIcon" width="56" height="56" aria-hidden="true"></canvas><span class="goal-label">Спустить возвраты</span><b id="returns">0/3</b></div><div class="goal" id="badGoal" hidden title="Собери тройку по стороне рядом с порчей"><canvas id="badIcon" width="56" height="56" aria-hidden="true"></canvas><span class="goal-label">Убрать порчу</span><b id="spoiled">0/3</b></div><div class="goal" id="wrapGoal" hidden title="Собери тройку по стороне рядом со связанной коробкой"><canvas id="wrapIcon" width="56" height="56" aria-hidden="true"></canvas><span class="goal-label">Освободить связанные</span><b id="wrapped">0/2</b></div></section>
-<section class="board"><canvas id="board" width="840" height="960" tabindex="0" aria-label="Игровое поле: удерживайте и перетаскивайте коробки пальцем или выберите две соседние"></canvas><div class="training-cue-layer" aria-hidden="true"><span id="trainingCueA" class="training-cell-cue" hidden></span><span id="trainingCueB" class="training-cell-cue" hidden></span></div><div id="overlay" class="overlay" hidden><div class="panel"><h2 id="resultTitle"></h2><p id="resultText"></p><button id="next" class="gold">Далее</button><button id="retry">Повторить</button></div></div></section>
+<section class="board"><canvas id="board" width="840" height="960" tabindex="0" aria-label="Игровое поле: удерживайте и перетаскивайте коробки пальцем или выберите две соседние"></canvas><div class="training-cue-layer" aria-hidden="true"><span id="trainingCueA" class="training-cell-cue" hidden></span><span id="trainingCueB" class="training-cell-cue" hidden></span></div><div id="overlay" class="overlay" hidden><div class="panel"><h2 id="resultTitle"></h2><p id="resultText"></p><button id="next" class="gold">Далее</button><button id="retry">Повторить</button><button id="adOffer" class="ad" type="button" hidden></button><button id="adNo" type="button" hidden>Не сейчас</button></div></div></section>
 <div class="dock-slot"><div id="dockLegend" class="dock-legend" hidden>↓ Нижний ряд — отправка возвратов</div><div class="dock-placeholder">Нижняя опора игрового поля</div></div>
 </div>
 <div class="game-rail">
@@ -286,4 +306,5 @@ button.tutorial-focus:not(:disabled){position:relative;border-color:#92e0ff;outl
 <details class="fine-guide"><summary>Как играть?</summary><ul><li>Удерживай коробку и тяни к соседней или нажми на две соседние. Для тройки должны совпасть и цвет коробки, и фигура.</li><li>Возврат отправляется, когда достигает нижнего ряда.</li><li>Порча и связанные коробки уходят при совпадении рядом по стороне. Эти коробки нельзя менять местами.</li><li>Мышка убирает выбранную обычную коробку, моль — порчу или связанную. Каждый помощник используется один раз и не расходует ход.</li><li>Бонусная посылка и обычная коробка удаляют с поля коробки того же цвета и фигуры.</li></ul></details>
 </div>
 </main>
+<div id="quitConfirm" class="quit-confirm" role="dialog" aria-modal="true" aria-labelledby="quitTitle" hidden><div class="panel quit-panel"><h2 id="quitTitle">Выйти из сортировки?</h2><p>Ника справится сама, но бонуса за помощь не будет.</p><button id="quitStay" class="gold" type="button">Продолжить игру</button><button id="quitLeave" type="button">Выйти без бонуса</button></div></div>
 <script src="model.js"></script><script src="checkpoint.js"></script><script src="i18n.js"></script><script src="game.js"></script><script src="campaign-bridge.js"></script></body></html>

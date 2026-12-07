@@ -29,7 +29,9 @@ globalThis.PptVillageHome = (() => {
         !Number.isSafeInteger(home.shifts) || home.shifts < 0 || !Number.isSafeInteger(home.debt) || home.debt < 0 || home.debt > price ||
         !Array.isArray(home.choices) || home.choices.length > 5 || Array.from(home.choices).some(style=>!styles.includes(style)) ||
         home.choices.length > 1 + Math.floor(home.shifts/2) || (!home.cleared && (home.choices.length || home.shifts)) ||
-        (home.radio !== undefined && !['speed','patience'].includes(home.radio))) throw new Error('Invalid village house');
+        (home.radio !== undefined && !['speed','patience','off'].includes(home.radio))) throw new Error('Invalid village house');
+    // The radio pick of one shift (26.11.2026): chapter and the first point's day it was made for, e.g. "town:14".
+    if(home.radioShift!==undefined&&(typeof home.radioShift!=='string'||!/^[a-z]+(?:-[a-z]+)*:\d{1,6}$/.test(home.radioShift)))throw new Error('Invalid radio shift');
     if(home.firstRepairDeferred!==undefined&&home.firstRepairDeferred!==true)throw new Error('Invalid first repair day');
     if(home.finishedAt!==undefined&&(!Number.isSafeInteger(home.finishedAt)||home.finishedAt<8||home.finishedAt>home.shifts||home.choices.length!==5))throw new Error('Invalid final repair day');
     globalThis.PptVillagePerks?.validateStorage(home);

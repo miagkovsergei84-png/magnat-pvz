@@ -35,7 +35,7 @@ globalThis.VillageHouseUI = (() => {
     [
       ['Полка у окна', 'Counter shelf', 'Две коробки можно заранее оставить у стойки для быстрой выдачи.', 'Set aside two parcels at the counter for pickup.'],
       ['Тёплая печка', 'Warm stove', 'В дождь и зимой гости первые 20 секунд ждут без потери терпения.', 'In rain or winter, guests keep their patience for the first 20 seconds.'],
-      ['Оконное табло', 'Window timers', 'У каждого окна видно, сколько секунд готов ждать первый гость.', 'See how many seconds the first guest at each window will wait.'],
+      ['Таймер ожидания', 'Wait timer', 'Над первым гостем в каждой очереди видно, сколько секунд он ещё готов ждать.', 'The timer above the first guest in each line shows how many seconds they have left.'],
       ['Широкие ворота', 'Freight doors', 'Каждый фургон остаётся на разгрузке на 30 секунд дольше.', 'Each van stays for 30 extra seconds of unloading.'],
       ['Полка обмена', 'Exchange shelf', 'Соседи заберут каждый пятый возврат и заплатят за него $2.', 'Neighbours take every fifth return and pay $2 for it.']
     ],
@@ -48,7 +48,7 @@ globalThis.VillageHouseUI = (() => {
     ],
     [
       ['Праздничная гирлянда', 'Festive lights', 'В праздничную смену каждая выданная посылка приносит ещё $2.', 'Earn an extra $2 per parcel handed out on holiday shifts.'],
-      ['Абажуры и радио', 'Lamps and radio', 'Перед сменой выберите музыку. Бодрая повышает скорость героя на 10%, спокойная продлевает ожидание гостей на 10%.', 'Pick a tune before work. Lively music makes you 10% faster. Calm music makes guests wait 10% longer.'],
+      ['Абажуры и радио', 'Lamps and radio', 'Перед каждой сменой выберите на радио бодрую или спокойную музыку или не включайте его. Бодрая ускоряет героя на 10%, под спокойную гости ждут на 10% дольше.', 'Before every shift, put on upbeat or calm music, or leave the radio off. Upbeat music makes you 10% faster. Calm music makes guests wait 10% longer.'],
       ['Табло вызова', 'Priority display', 'Гость с короной переходит к первому свободному окну, когда оно освободится.', 'The next available window calls a waiting guest with a crown.'],
       ['Парные лампы', 'Paired work lights', 'Привезите посылки для двух центральных окон и обслужите обоих гостей за одну остановку.', 'Carry the right parcels for both centre windows and serve their guests in one stop.'],
       ['Солнечная панель', 'Solar panel', 'В солнечную смену содержание дома дешевле на 20%.', 'House upkeep costs 20% less on sunny shifts.']
@@ -428,7 +428,7 @@ globalThis.VillageHouseUI = (() => {
             const names = node('ul','vhouse__targets'), box = node('div','vhouse__goals');
             names.append(node('li',item.id === last ? 'vhouse__story' : '',item.name[ix]));
             box.append(node('h3','',findText),names);
-            measure(box);
+            measure(box,button('vhouse__quiet',t('Пропустить поиск','Skip the search'),() => {}));
           }
           measure(node('p','vhouse__outcome',room.result[ix]),button('vhouse__primary',room.next[ix],() => {}));
           probe.remove();
@@ -520,6 +520,12 @@ globalThis.VillageHouseUI = (() => {
         controls.append(zoomButton,hint);
         heading.append(controls);
         sidebar.append(goals);
+        const skipConfirm=node('div','vhouse__skip-confirm');skipConfirm.hidden=true;
+        const skipRoom=button('vhouse__quiet',t('Пропустить поиск','Skip the search'),()=>{skipConfirm.hidden=false;});
+        skipConfirm.append(node('p','',t('Команда поможет найти оставшиеся предметы в этой комнате. Продолжить?','Your team will find the remaining items in this room. Continue?')),
+          button('vhouse__primary',t('Пропустить бесплатно','Skip for free'),()=>persist({...state,found:[...new Set([...state.found,...plan])]},paintRoom)),
+          button('vhouse__quiet',t('Искать самому','Keep searching'),()=>{skipConfirm.hidden=true;}));
+        sidebar.append(skipRoom,skipConfirm);
         const buttons = new Map();
         function atPointer(e, fallback) {
           if (!e.detail) return fallback;

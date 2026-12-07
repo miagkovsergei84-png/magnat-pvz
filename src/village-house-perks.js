@@ -127,7 +127,8 @@ globalThis.PptVillagePerks=(()=>{
   function familyBonus(home,child){return child&&has(home,3,'garden')?20:0;}
   function radioPatience(home){return has(home,4,'cozy')&&home.radio==='patience'?1.1:1;}
   function routeSpeed(home,p){
-    const radio=has(home,4,'cozy')&&home.radio!=='patience'?1.1:1;
+    // Upbeat music only: since 26.11.2026 the radio can also stay off.
+    const radio=has(home,4,'cozy')&&home.radio==='speed'?1.1:1;
     if(!has(home,3,'office'))return radio;
     // The painted path bends between the sorting aisle and the serving windows.
     const pathX=p.y>407?178:p.y<345?235:235-(p.y-345)*57/62;

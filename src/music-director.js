@@ -1,18 +1,54 @@
-// Music director: one theme, many arrangements. Chooses the bed for the current game scene, switches beds on a
-// bar boundary of the outgoing loop and keeps holiday stems in sync. A VIP theme has the music bus to itself.
+// Music director: chooses the bed for the current game scene, switches beds on a bar boundary of the outgoing loop
+// and keeps holiday stems in sync. A sting (a short solo with the music bus to itself) is still supported for
+// tracks marked `sting`, but since 26.11.2026 the game has none: the owner removed the VIP guests' themes.
 // PptAudio starts and stops the director on the music bus (hard holds, mute, dispose), and
 // files are fetched and decoded lazily, only after the first trusted gesture created the context.
 globalThis.PptMusicDirector=(()=>{
   const TRACKS=Object.freeze({
-    menu:{file:'assets/audio/music/menu.ogg',bpm:92,bars:8},
+    // Menu C, the light acoustic bossa the owner chose on 26.11.2026 (scripts/compose-location-music.py).
+    menu:{file:'assets/audio/music/menu.ogg',bpm:97.9592,bars:8},
     shift:{file:'assets/audio/music/shift.ogg',bpm:118,bars:16},
     rush:{file:'assets/audio/music/rush.ogg',bpm:136,bars:8},
     pause:{file:'assets/audio/music/pause.ogg',bpm:80,bars:8},
     // Mini-games (set B, 24.11.2026): hidden objects in the village house and the sorting center (match three).
     house:{file:'assets/audio/music/house.ogg',bpm:84,bars:16},
     sorting:{file:'assets/audio/music/sorting.ogg',bpm:100,bars:24},
-    granny:{file:'assets/audio/music/granny.ogg',sting:true,cooldown:90000},
-    blogger:{file:'assets/audio/music/blogger.ogg',sting:true,cooldown:8000},
+    // The radio from the village house (26.11.2026): before every shift the player picks calm or upbeat music,
+    // and each place has its own pair (scripts/compose-location-music-v2.py). Radio off keeps shift/rush.
+    'radio-village-calm':{file:'assets/audio/music/radio-village-calm.ogg',bpm:83.9161,bars:16,radio:true},
+    'radio-village-upbeat':{file:'assets/audio/music/radio-village-upbeat.ogg',bpm:108.1081,bars:16,radio:true},
+    'radio-town-calm':{file:'assets/audio/music/radio-town-calm.ogg',bpm:100,bars:16,radio:true},
+    'radio-town-upbeat':{file:'assets/audio/music/radio-town-upbeat.ogg',bpm:110.0917,bars:16,radio:true},
+    'radio-city-calm':{file:'assets/audio/music/radio-city-calm.ogg',bpm:112.1495,bars:16,radio:true},
+    'radio-city-upbeat':{file:'assets/audio/music/radio-city-upbeat.ogg',bpm:118.2266,bars:16,radio:true},
+    'radio-capital-calm':{file:'assets/audio/music/radio-capital-calm.ogg',bpm:120,bars:16,radio:true},
+    'radio-capital-upbeat':{file:'assets/audio/music/radio-capital-upbeat.ogg',bpm:123.7113,bars:16,radio:true},
+    // Holiday layers of the radio loops (26.11.2026, scripts/compose-radio-holidays.py): each follows its own loop's tune and
+    // chords, lasts as long as that loop and plays only over it (`bed`). The three below belong to the shift bed.
+    'holiday-ny-village-calm':{file:'assets/audio/music/holiday-ny-village-calm.ogg',layer:true,bed:'radio-village-calm'},
+    'holiday-sale11-village-calm':{file:'assets/audio/music/holiday-sale11-village-calm.ogg',layer:true,bed:'radio-village-calm'},
+    'holiday-sept-village-calm':{file:'assets/audio/music/holiday-sept-village-calm.ogg',layer:true,bed:'radio-village-calm'},
+    'holiday-ny-village-upbeat':{file:'assets/audio/music/holiday-ny-village-upbeat.ogg',layer:true,bed:'radio-village-upbeat'},
+    'holiday-sale11-village-upbeat':{file:'assets/audio/music/holiday-sale11-village-upbeat.ogg',layer:true,bed:'radio-village-upbeat'},
+    'holiday-sept-village-upbeat':{file:'assets/audio/music/holiday-sept-village-upbeat.ogg',layer:true,bed:'radio-village-upbeat'},
+    'holiday-ny-town-calm':{file:'assets/audio/music/holiday-ny-town-calm.ogg',layer:true,bed:'radio-town-calm'},
+    'holiday-sale11-town-calm':{file:'assets/audio/music/holiday-sale11-town-calm.ogg',layer:true,bed:'radio-town-calm'},
+    'holiday-sept-town-calm':{file:'assets/audio/music/holiday-sept-town-calm.ogg',layer:true,bed:'radio-town-calm'},
+    'holiday-ny-town-upbeat':{file:'assets/audio/music/holiday-ny-town-upbeat.ogg',layer:true,bed:'radio-town-upbeat'},
+    'holiday-sale11-town-upbeat':{file:'assets/audio/music/holiday-sale11-town-upbeat.ogg',layer:true,bed:'radio-town-upbeat'},
+    'holiday-sept-town-upbeat':{file:'assets/audio/music/holiday-sept-town-upbeat.ogg',layer:true,bed:'radio-town-upbeat'},
+    'holiday-ny-city-calm':{file:'assets/audio/music/holiday-ny-city-calm.ogg',layer:true,bed:'radio-city-calm'},
+    'holiday-sale11-city-calm':{file:'assets/audio/music/holiday-sale11-city-calm.ogg',layer:true,bed:'radio-city-calm'},
+    'holiday-sept-city-calm':{file:'assets/audio/music/holiday-sept-city-calm.ogg',layer:true,bed:'radio-city-calm'},
+    'holiday-ny-city-upbeat':{file:'assets/audio/music/holiday-ny-city-upbeat.ogg',layer:true,bed:'radio-city-upbeat'},
+    'holiday-sale11-city-upbeat':{file:'assets/audio/music/holiday-sale11-city-upbeat.ogg',layer:true,bed:'radio-city-upbeat'},
+    'holiday-sept-city-upbeat':{file:'assets/audio/music/holiday-sept-city-upbeat.ogg',layer:true,bed:'radio-city-upbeat'},
+    'holiday-ny-capital-calm':{file:'assets/audio/music/holiday-ny-capital-calm.ogg',layer:true,bed:'radio-capital-calm'},
+    'holiday-sale11-capital-calm':{file:'assets/audio/music/holiday-sale11-capital-calm.ogg',layer:true,bed:'radio-capital-calm'},
+    'holiday-sept-capital-calm':{file:'assets/audio/music/holiday-sept-capital-calm.ogg',layer:true,bed:'radio-capital-calm'},
+    'holiday-ny-capital-upbeat':{file:'assets/audio/music/holiday-ny-capital-upbeat.ogg',layer:true,bed:'radio-capital-upbeat'},
+    'holiday-sale11-capital-upbeat':{file:'assets/audio/music/holiday-sale11-capital-upbeat.ogg',layer:true,bed:'radio-capital-upbeat'},
+    'holiday-sept-capital-upbeat':{file:'assets/audio/music/holiday-sept-capital-upbeat.ogg',layer:true,bed:'radio-capital-upbeat'},
     ny:{file:'assets/audio/music/ny.ogg',layer:true},
     sale11:{file:'assets/audio/music/sale11.ogg',layer:true},
     sept:{file:'assets/audio/music/sept.ogg',layer:true}
@@ -29,7 +65,7 @@ globalThis.PptMusicDirector=(()=>{
     let context=null,out=null,background=null,active=false,disposed=false,generation=0,pendingBed=null,pendingLayer=null;
     const want={scene:null,layer:null},lastSting=new Map(),cache=new Map();
     let bed=null,layer=null,sting=null,pendingSting=null,backgroundReadyAt=0;
-    const shiftMusic=scene=>scene==='shift'||scene==='rush';
+    const shiftMusic=scene=>scene==='shift'||scene==='rush'||tracks[scene]?.radio===true;
     function decode(ctx,data){
       return new Promise(resolve=>{
         let result;
@@ -122,7 +158,8 @@ globalThis.PptMusicDirector=(()=>{
       });
     }
     function syncLayer(){
-      const wanted=bed&&LAYER_BEDS.has(bed.key)&&want.layer&&tracks[want.layer]?.layer?want.layer:null;
+      const own=tracks[want.layer],fits=own?.bed?own.bed===bed?.key:LAYER_BEDS.has(bed?.key);
+      const wanted=bed&&want.layer&&own?.layer&&fits?want.layer:null;
       if(layer&&layer.key===wanted)return;
       if(layer){release(layer,context.currentTime+LEAD,LAYER_FADE);layer=null;}
       if(!wanted||pendingLayer===wanted)return;

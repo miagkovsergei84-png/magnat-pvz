@@ -38,7 +38,7 @@
     el('time').textContent=info.cost+minutes;el('time').classList.toggle('over',info.cost>map.target);
     el('deliveries').textContent=info.delivered.length+'/4';el('budget').textContent='≤ '+map.target+minutes;
     const chosen=route.length-1,crossings=el('selected-crossings');crossings.textContent=String(chosen);crossings.setAttribute('aria-label',L(`Выбрано перекрёстков: ${chosen}`,`Selected crossings: ${chosen}`));
-    el('undo').disabled=!plan||route.length===1;el('reset').disabled=!plan||route.length===1;el('dispatch').disabled=!plan||!info.complete;el('new').disabled=!plan||C.requested;el('campaign-exit').disabled=!plan;
+    el('undo').disabled=!plan||route.length===1;el('reset').disabled=!plan||route.length===1;el('dispatch').disabled=!plan||!info.complete;el('new').disabled=!plan||C.requested;el('plan-quit').disabled=!!request;
     el('dispatch').textContent=L('Начать доставку','Start delivery');
     el('new').textContent=L('Другой район — новый маршрут','New district — new route');
     if(note)el('message').textContent=L(...note);renderMap();
@@ -62,7 +62,7 @@
     }
     if(request!==result.request||result.ok)return;
     setRequest(null);
-    showError(result.request==='exit'
+    showError(result.request==='exit'||result.request==='leave'
       ?['Не удалось сохранить. Попробуй выйти ещё раз.','Couldn’t save. Try to exit again.']
       :['Не удалось подтвердить доставку. Нажми «Далее» ещё раз.','Couldn’t confirm the delivery. Press Continue again.']);
   }
@@ -72,7 +72,12 @@
     if(type==='complete')data.delivered=4;
     showError(null);setRequest(type);C.send(type,data);
   }
-  function exit(){U.suspend();askParent('exit');}
+  // Leaving by the exit icon closes the delivery without the bonus, so it is confirmed first.
+  const confirmBox=el('quit-confirm');
+  function askLeave(){if(!C.embedded||!initialized||request)return;U.suspend();confirmBox.hidden=false;el('quit-stay').focus({preventScroll:true});}
+  function closeLeave(){confirmBox.hidden=true;}
+  el('quit-stay').onclick=closeLeave;
+  el('quit-leave').onclick=()=>{closeLeave();askParent('leave');};
   function newDistrict(){
     if(!initialized||request)return;
     map=M.generate();route=[map.depot];mode='plan';
@@ -106,15 +111,15 @@
   const back=()=>{mode='plan';setNote('Маршрут сохранён. Можно изменить его или начать доставку снова.','Your route is saved. Edit it or start another delivery.');update();checkpoint();};
   function openRunner(savedState){
     mode='runner';
-    U.open(map,route,back,C.embedded?{savedState,onCheckpoint:checkpoint,onComplete:()=>askParent('complete'),onExit:exit}:null);
+    U.open(map,route,back,C.embedded?{savedState,onCheckpoint:checkpoint,onComplete:()=>askParent('complete'),onExit:askLeave,onAd:()=>C.send('ad')}:null);
   }
   el('dispatch').onclick=()=>{if(initialized&&mode==='plan'&&!request&&M.routeInfo(map,route).complete)openRunner(null);};
-  el('campaign-exit').onclick=exit;
+  el('plan-quit').onclick=askLeave;
   if(C.requested){
     document.body.classList.add('campaign-mode');
     el('planner').hidden=true;
     el('campaign-wait').hidden=false;
-    el('campaign-exit').hidden=false;
+    el('plan-quit').hidden=false;
     el('new').hidden=true;
     const connected=C.connect({
       init(data){
@@ -127,8 +132,10 @@
         update();if(state.runner)openRunner(state);else checkpoint();
       },
       settings(data){if((data.lang==='ru'||data.lang==='en')&&I.set(data.lang)){showError(error);if(mode==='runner')U.refresh();else update();}},
+      ad:U.setAdOffer,
+      adResult:U.adResult,
       pause(){if(!U.suspend())checkpoint();},
-      back(){if(!U.suspend())exit();},
+      back(){if(!confirmBox.hidden)closeLeave();else if(!U.suspend())askLeave();},
       saveResult:saved
     });
     if(!connected)el('campaign-wait').textContent=L('Открой доставку из основной игры.','Open the delivery from the main game.');

@@ -202,7 +202,8 @@ globalThis.PptNetwork = (() => {
     state.nid = nextId;
     return true;
   }
-  function hire(network, branchId, candidateId) {
+  function hire(network, branchId, candidateId, role) {
+    if (role !== undefined && !['cash', 'sort', 'load'].includes(role)) return false;
     const branch = network.branches.find(item => item.id === branchId);
     if (!branch || !Array.isArray(branch.state.staff) || !Array.isArray(branch.state.cands)) return false;
     const state = branch.state;
@@ -214,6 +215,7 @@ globalThis.PptNetwork = (() => {
     if (!Number.isFinite(cost) || cost < 0 || network.cash < cost) return false;
     recordExpansionDebit(network, branchId, cost);
     setCash(network, network.cash - cost);
+    if (role !== undefined) person.role = role;
     state.staff.push(person);
     state.cands.splice(index, 1);
     return true;

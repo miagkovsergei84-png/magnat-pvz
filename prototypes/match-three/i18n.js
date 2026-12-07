@@ -11,7 +11,7 @@
     ['ТРЕНИРОВКА','TRAINING'],['БОЕВАЯ ПАРТИЯ','BATTLE ROUND'],
     ['ХОДЫ','MOVES'],['Звёзды','Stars'],['Этапы','Stages'],
     ['1. Партия','1. First batch'],['2. Возвраты','2. Returns'],['3. Завал','3. Backlog'],
-    ['Первая партия','First batch'],['Возвраты','Returns'],['Завал на складе','Stockroom backlog'],
+    ['Первая партия','First batch'],['Большая партия','Big batch'],['Возвраты','Returns'],['Завал на складе','Stockroom backlog'],
     ['Задачи партии','Round objectives'],
     ['Сортируй одинаковые по цвету и знаку коробки','Sort parcels of the same color and symbol'],
     ['Собрать посылки','Sort parcels'],
@@ -103,7 +103,13 @@
     ['Повторить сохранение','Retry saving'],['Сохранение прогресса…','Saving progress…'],
     ['Не удалось сохранить прогресс. Повтори попытку.','Could not save progress. Please retry.'],
     ['Не удалось восстановить сортировочный центр. Вернись в ПВЗ.','Could not restore the sorting center. Return to the pickup point.'],
-    ['Загрузка сортировочного центра…','Loading the sorting center…']
+    ['Загрузка сортировочного центра…','Loading the sorting center…'],
+    ['Выйти без бонуса','Leave without the bonus'],['Выйти из сортировки?','Leave the sorting centre?'],['Продолжить игру','Keep playing'],
+    ['Ника справится сама, но бонуса за помощь не будет.','Nika will manage on her own, but there will be no bonus for helping.'],
+    // VK rewarded advert when a round runs out of moves.
+    ['▶ Смотреть рекламу: +5 ходов','▶ Watch an ad: +5 moves'],['Реклама загружается…','Loading the ad…'],
+    ['Посмотреть рекламу?','Watch an ad?'],['За просмотр рекламы вы получите 5 ходов, и партия продолжится.','Watch an ad to get 5 more moves and continue the round.'],
+    ['Смотреть','Watch'],['Не сейчас','Not now'],['Ещё 5 ходов — продолжай!','5 more moves — keep going!']
   ];
   const dictionary=Object.freeze(Object.fromEntries(pairs));
   function text(value,lang='ru'){

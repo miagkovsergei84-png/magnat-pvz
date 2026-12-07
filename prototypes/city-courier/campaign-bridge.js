@@ -95,9 +95,13 @@
       switch(data.type){
         case prefix+'init':
           if(initialized)return;
-          initialized=true;setPrefs(data);handlers.init(data);break;
+          initialized=true;setPrefs(data);handlers.init(data);handlers.ad?.(data.ad);break;
         case prefix+'settings':
-          if(initialized){setPrefs(data);handlers.settings(data);}break;
+          if(initialized){setPrefs(data);handlers.settings(data);handlers.ad?.(data.ad);}break;
+        // VK rewarded advert: the host's answer to an 'ad' request.
+        case prefix+'ad-result':
+          if(initialized&&typeof data.shown==='boolean')handlers.adResult?.(data.shown);
+          break;
         case prefix+'pause':
           if(initialized){setPlaying(false);handlers.pause();}break;
         case prefix+'back':

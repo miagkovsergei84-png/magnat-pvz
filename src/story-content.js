@@ -332,6 +332,94 @@ globalThis.PptStoryContent = (() => {
       ru: [entry('Ника', portrait.nika, 'Все четыре посылки на месте. Спасибо! Я приму их в системе, а ты можешь вернуться в свой пункт.')],
       en: [entry('Nika', portrait.nika, 'All four parcels made it. Thanks! I’ll check them in while you get back to your pickup point.')]
     },
+    city_courier_again_1: {
+      ru: [
+        entry('Ника', portrait.nika, 'Снова выручай! Курьер простудился, а у меня четыре срочные посылки. И дороги за это время успели перекопать.'),
+        entry('Игрок', portrait.player, 'Значит, прежний путь не годится. Открываю карту: новые адреса, новые пробки, новый маршрут.'),
+        entry('Ника', portrait.nika, 'Не спеши с первым же поворотом. Иногда длинная улица оказывается самой быстрой.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'I need you again! Our courier caught a cold, and I have four rush parcels. And they’ve dug up the roads since last time.'),
+        entry('You', portrait.player, 'Then the old route won’t do. Opening the map: new addresses, new jams, a new route.'),
+        entry('Nika', portrait.nika, 'Don’t jump at the first turn. Sometimes the long street turns out to be the fastest.')
+      ]
+    },
+    city_courier_again_done_1: {
+      ru: [
+        entry('Ника', portrait.nika, 'Все четыре на месте! Курьер шлёт благодарность и обещает выздороветь до следующих перекопов.'),
+        entry('Игрок', portrait.player, 'Пусть пьёт чай с малиной. А мне пора: пункт сам себя не откроет.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'All four are in place! The courier says thanks and promises to recover before the next roadworks.'),
+        entry('You', portrait.player, 'Tell them to drink some raspberry tea. I have to go: the pickup point won’t open itself.')
+      ]
+    },
+    city_courier_again_2: {
+      ru: [
+        entry('Блогер', portrait.cityBlogger, 'Катастрофа! Подарки для моего розыгрыша разъехались по четырём пунктам, а эфир уже сегодня.'),
+        entry('Ника', portrait.nika, 'Фургон застрял в пробке. Бегом по переулкам будет быстрее, если правильно выбрать улицы.'),
+        entry('Игрок', portrait.player, 'Отмечаю адреса и бегу. Подписчики даже не заметят заминки.')
+      ],
+      en: [
+        entry('Blogger', portrait.cityBlogger, 'Disaster! The gifts for my giveaway went to four different pickup points, and I’m live today.'),
+        entry('Nika', portrait.nika, 'The van is stuck in traffic. Running through the side streets is faster, if you pick the right ones.'),
+        entry('You', portrait.player, 'Marking the addresses and off I go. Your followers won’t notice a thing.')
+      ]
+    },
+    city_courier_again_done_2: {
+      ru: [
+        entry('Блогер', portrait.cityBlogger, 'Успели! Весь эфир показываю, как рюкзак обогнал фургон. Комментарии горят!'),
+        entry('Ника', portrait.nika, 'После такой рекламы срочных заказов станет больше. Береги кроссовки, они нам ещё пригодятся.')
+      ],
+      en: [
+        entry('Blogger', portrait.cityBlogger, 'You made it! I spent the whole stream showing how a backpack outran a van. The comments are on fire!'),
+        entry('Nika', portrait.nika, 'After that kind of publicity there will be more rush orders. Look after those sneakers, we’ll need them.')
+      ]
+    },
+    city_courier_again_3: {
+      ru: [
+        entry('Лёва', portrait.leo, 'Привет из деревни! Приехал с грузом, а мой грузовик в эти кварталы не пускают. Четыре коробки надо разнести пешком.'),
+        entry('Игрок', portrait.player, 'Давай коробки, рюкзак со мной. Как там тётя Анна?'),
+        entry('Лёва', portrait.leo, 'Пуговицы пересчитывает и тебе привет передаёт. Смотри по карте: половину улиц опять перекрыли.')
+      ],
+      en: [
+        entry('Leo', portrait.leo, 'Greetings from the village! I came with a load, but my truck isn’t allowed on these blocks. Four boxes have to go on foot.'),
+        entry('You', portrait.player, 'Hand them over, I’ve got my backpack. How is Aunt Anna?'),
+        entry('Leo', portrait.leo, 'Counting her buttons and sending you her love. Check the map: half the streets are closed again.')
+      ]
+    },
+    city_courier_again_done_3: {
+      ru: [
+        entry('Лёва', portrait.leo, 'Ну ты и бегаешь! Я бы до вечера круги вокруг квартала нарезал.'),
+        entry('Ника', portrait.nika, 'Все подписи собраны. Лёва, в следующий раз звони сразу нам.')
+      ],
+      en: [
+        entry('Leo', portrait.leo, 'You sure can run! I would have been circling the block until evening.'),
+        entry('Nika', portrait.nika, 'All the signatures are in. Leo, next time call us straight away.')
+      ]
+    },
+    city_courier_again_4: {
+      ru: [
+        entry('Ника', portrait.nika, 'Ночью была распродажа, и четыре заказа обещали доставить до обеда. Диспетчер перепутал маршруты, теперь всё срочно.'),
+        entry('Игрок', portrait.player, 'Тогда составлю маршрут заново. Главное — не упереться в перекрытую улицу с полным рюкзаком.'),
+        entry('Ника', portrait.nika, 'Верно мыслишь. И смотри по сторонам: машины сегодня тоже опаздывают.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'There was a night sale, and four orders were promised before lunch. The dispatcher mixed up the routes, so now it’s all urgent.'),
+        entry('You', portrait.player, 'Then I’ll plan the route from scratch. The main thing is not to hit a closed street with a full backpack.'),
+        entry('Nika', portrait.nika, 'Good thinking. And watch both ways: the cars are running late today, too.')
+      ]
+    },
+    city_courier_again_done_4: {
+      ru: [
+        entry('Ника', portrait.nika, 'До обеда успели! Диспетчер передаёт спасибо и обещает проверять маршруты дважды.'),
+        entry('Игрок', portrait.player, 'Пусть проверяет хоть трижды. А меня ждёт стойка и очередь.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'All before lunch! The dispatcher says thanks and promises to check the routes twice.'),
+        entry('You', portrait.player, 'Three times would be even better. The counter and the line are waiting for me.')
+      ]
+    },
     city_technology: {
       ru: [
         entry('Ника', portrait.nika, 'Техника не стоит на месте. Уже появляются роботы-сортировщики и искусственный интеллект для пунктов выдачи.'),
@@ -366,14 +454,14 @@ globalThis.PptStoryContent = (() => {
         entry('Игрок', portrait.player, 'Здесь людей ещё больше. Как сделать так, чтобы очередь не мешала тем, кто пришёл за одной посылкой?'),
         entry('Ника', portrait.nika, 'Рядом с посетителями можно поставить постамат. Курьер сам загрузит назначенные заказы, а клиенты заберут свои.'),
         entry('ИИ', portrait.narrator, 'Если ячеек не хватит, заказ попадёт к обычному окну. Постамат можно купить в магазине — попробуем первую выдачу?'),
-        entry('Игрок', portrait.player, 'Поработаем две смены в центре. Если у окон начнёт собираться очередь, подумаем о постамате.')
+        entry('Игрок', portrait.player, 'Поработаем пять смен в центре. Если у окон начнёт собираться очередь, подумаем о постамате.')
       ],
       en: [
         entry('Nika', portrait.nika, 'We did well on the outskirts. Here is our new place downtown — the team, equipment and parcels are already here.'),
         entry('You', portrait.player, 'There are even more people here. How can we keep the line from slowing down someone collecting a single parcel?'),
         entry('Nika', portrait.nika, 'We can put a parcel locker near the customers. A courier loads assigned orders, and customers collect their own.'),
         entry('AI', portrait.narrator, 'If there are no free compartments, the order goes to a regular window. You can buy the locker in the shop. Shall we try a pickup?'),
-        entry('You', portrait.player, 'Let’s run two shifts downtown. If the lines build up, we can add a locker.')
+        entry('You', portrait.player, 'Let’s run five shifts downtown. If the lines build up, we can add a locker.')
       ]
     },
     city_departure: {
@@ -408,6 +496,94 @@ globalThis.PptStoryContent = (() => {
       en: [
         entry('Nika', portrait.nika, 'Excellent! All three rounds are complete: the parcels are sorted, returns sent and piles cleared.'),
         entry('AI', portrait.narrator, 'Now we can head to the capital. Choose the employee who will come with you.')
+      ]
+    },
+    city_sorting_center_intro: {
+      ru: [
+        entry('Ника', portrait.nika, 'За стеной нашего пункта — городской сортировочный центр. Там не хватает рук: посылки, возвраты и завалы вперемешку.'),
+        entry('ИИ', portrait.narrator, 'Собирай совпадающие коробки по цвету и знаку. Партий три, перед каждой можно потренироваться. Прервёшься — продолжим с того же места.'),
+        entry('Игрок', portrait.player, 'Поможем. Чем быстрее центр отправит коробки, тем быстрее они придут к нам.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'Right behind our wall is the city sorting centre. They are short of hands: parcels, returns and piles all mixed together.'),
+        entry('AI', portrait.narrator, 'Match parcels by colour and symbol. There are three rounds, each with practice first. Take a break and we’ll pick up where you stopped.'),
+        entry('You', portrait.player, 'Let’s help. The faster the centre sends the boxes, the faster they reach us.')
+      ]
+    },
+    city_sorting_center_done: {
+      ru: [
+        entry('Ника', portrait.nika, 'Отлично! Все три партии разобраны: посылки отсортированы, возвраты отправлены, завал исчез.'),
+        entry('ИИ', portrait.narrator, 'Пока мы работаем, коробки копятся снова. Когда центру опять понадобится помощь, Ника позовёт.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'Excellent! All three rounds are done: parcels sorted, returns sent, the pile is gone.'),
+        entry('AI', portrait.narrator, 'While we work, the boxes pile up again. When the centre needs help, Nika will call.')
+      ]
+    },
+    city_sorting_again_1: {
+      ru: [
+        entry('Ника', portrait.nika, 'Сортировочный просит подмогу. Горожане перемерили горы одежды, и возвраты застряли наверху.'),
+        entry('ИИ', portrait.narrator, 'Задача одна: спустить возвраты в нижний ряд. Убирай коробки под ними.'),
+        entry('Игрок', portrait.player, 'Ясно. Расчищаем дорогу вниз!')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'The sorting centre is calling for help. The city tried on mountains of clothes, and the returns are stuck at the top.'),
+        entry('AI', portrait.narrator, 'One task: bring the returns down to the bottom row. Clear the parcels below them.'),
+        entry('You', portrait.player, 'Got it. Let’s clear the way down!')
+      ]
+    },
+    city_sorting_again_done_1: {
+      ru: [
+        entry('Ника', portrait.nika, 'Возвраты уехали к продавцам. Кладовщики передают спасибо!'),
+        entry('ИИ', portrait.narrator, 'Лента свободна. Но обувь опять меряют сразу в трёх размерах, так что до встречи.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'The returns are on their way to the sellers. The warehouse team says thank you!'),
+        entry('AI', portrait.narrator, 'The belt is clear. But people are ordering shoes in three sizes again, so see you soon.')
+      ]
+    },
+    city_sorting_again_2: {
+      ru: [
+        entry('Ника', portrait.nika, 'На складе протекла крыша: часть коробок испортилась, часть в спешке связали вместе. До утра сами не разберут.'),
+        entry('ИИ', portrait.narrator, 'Тройка рядом убирает порчу и связанные коробки. Мышка и Моль снова в помощниках.'),
+        entry('Игрок', portrait.player, 'Пушистая бригада в деле? Тогда справимся.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'The warehouse roof leaked: some boxes are damaged, some were tied together in a hurry. They can’t clear it by morning.'),
+        entry('AI', portrait.narrator, 'A match beside damaged or tied parcels clears them. The Mouse and the Moth are here to help again.'),
+        entry('You', portrait.player, 'The fluffy crew is in? Then we’ll manage.')
+      ]
+    },
+    city_sorting_again_done_2: {
+      ru: [
+        entry('Ника', portrait.nika, 'Завал разобран, проходы свободны. Моль теперь требует место в штате!'),
+        entry('ИИ', portrait.narrator, 'Отказано. В договоре нет пункта об оплате свитерами.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'The pile is cleared and the aisles are free. Now the Moth wants a permanent job!'),
+        entry('AI', portrait.narrator, 'Request denied. The contract has no clause about payment in sweaters.')
+      ]
+    },
+    city_sorting_again_3: {
+      ru: [
+        entry('Ника', portrait.nika, 'Пришла большая партия с распродажи. Лента стоит, а грузовик уже у ворот. Поможешь собрать сто двадцать коробок?'),
+        entry('ИИ', portrait.narrator, 'Четыре одинаковые коробки в ряд дают бонусную посылку. Ищи комбинации внизу поля.'),
+        entry('Игрок', portrait.player, 'Запускаем ленту!')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'A big batch came in from the sale. The belt has stopped and the truck is at the gate. Can you help sort a hundred and twenty boxes?'),
+        entry('AI', portrait.narrator, 'Four identical parcels in a row make a bonus parcel. Look for matches near the bottom.'),
+        entry('You', portrait.player, 'Start the belt!')
+      ]
+    },
+    city_sorting_again_done_3: {
+      ru: [
+        entry('Ника', portrait.nika, 'Сто двадцать коробок в кузове, грузовик ушёл по расписанию!'),
+        entry('ИИ', portrait.narrator, 'Скорость сортировки выше плановой. Записываю этот день в рекорды центра.')
+      ],
+      en: [
+        entry('Nika', portrait.nika, 'A hundred and twenty boxes loaded, and the truck left on time!'),
+        entry('AI', portrait.narrator, 'Sorting speed is above plan. Adding today to the centre’s records.')
       ]
     },
     capital_arrival: {

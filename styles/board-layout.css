@@ -1,6 +1,12 @@
 /* A single story branch already has its chapter and day in the HUD.  The
    duplicate branch heading costs a sizeable part of a phone's game field. */
 body[data-wallpaper] #app:not(.dual) #branch1>.branchHead{display:none}
+/* The frame belongs to the fitted field, not to the wider flex container.
+   Canvas pixels and its outline share the same rounded corners. */
+body[data-wallpaper] .branchPane{border-color:transparent;overflow:visible}
+body[data-wallpaper] .branchScene{background:none}
+body[data-wallpaper] .branchScene canvas{border-radius:12px;outline:1px solid #39424c;outline-offset:0}
+body[data-wallpaper] .branchPane.selected .branchScene canvas{outline-color:var(--accent)}
 
 /* The field has one size before, during and after a shift. The hint keeps its
    slot: texts of one or two lines, an empty hint and the end of the shift must not
@@ -14,6 +20,14 @@ body[data-wallpaper] #app:not(.dual) #branch1>.branchHead{display:none}
    Settings cover the live board, so its unrelated HUD and hands remain out of
    sight until settings close. */
 #app{--hint-slot:30px;--ov-drop:0px}
+/* Give the same world more screen space. Canvas fitting applies one scale
+   to the room, people, parcels and their input coordinates. */
+@media(max-width:700px),(orientation:portrait){
+  body[data-wallpaper] #app{max-width:none;padding-inline:max(2px,env(safe-area-inset-left,0px)) max(2px,env(safe-area-inset-right,0px));padding-block:2px;gap:3px;--gap:3px}
+  body[data-wallpaper] #app:not(.dual):not(.onTrip) #networkBar{min-height:22px}
+  body[data-wallpaper] #app:not(.dual) .branchStats{display:none}
+  body[data-wallpaper] #app #tray{padding-block:2px;min-height:48px}
+}
 /* On a wide screen the hint stands beside the field and the windows keep to it. */
 @media(max-width:700px),(orientation:portrait){#app:not(.onShift):not(:has(#saveNotice:not([hidden]))){--ov-drop:calc(var(--hint-slot) + var(--gap))}}
 #hint{box-sizing:border-box;flex:none;height:var(--hint-slot);display:flex;align-items:center;justify-content:center;line-height:14px}

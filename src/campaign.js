@@ -7,7 +7,7 @@ globalThis.PptCampaign = (() => {
   // tuned after a human playthrough without changing older saved configs.
   const CITY_COMPLETION_SHIFTS = 6;
   // Workable defaults for the second district; tune with human playtesting.
-  const CITY_CENTER_SHIFTS = 2, CITY_CENTER_LOCKER_PICKUPS = 1;
+  const CITY_CENTER_SHIFTS = 5, CITY_CENTER_LOCKER_PICKUPS = 1;
   const CAPITAL_RATING = 4.5, CAPITAL_STREAK = 2;
   // A staff-room expansion represents a real renovation, so successive
   // levels unlock only after four more calendar days. Legacy saves did not
@@ -328,6 +328,54 @@ globalThis.PptCampaign = (() => {
     return campaign.chapter === 'city' && campaign.status === 'active' &&
       campaign.cityProgress.promotionSeen && rating >= CITY_PROMOTION_RATING;
   }
+  // Repeatable city tasks keep to their own place and count only the shifts made
+  // there: the rush delivery belongs to the outskirts, the sorting centre to the
+  // central district. A finished task comes back CITY_JOB_INTERVAL shifts later.
+  const CITY_JOB_INTERVAL = 3, CITY_JOB_TALKS = Object.freeze({courier:4,sorting:3});
+  // One round of the sorting centre per repeat: returns, backlog, big batch.
+  const SORTING_REPEAT_LEVELS = Object.freeze([1,2,0]);
+  function cityJobShifts(campaign, kind) {
+    if (campaign?.chapter !== 'city') return 0;
+    const center = campaign.cityProgress.district === 'center' ? campaign.cityProgress.centerShifts : 0;
+    return kind === 'sorting' ? center : campaign.shifts - center;
+  }
+  // 'open' — begun and not finished, 'new' — never begun, 'due' — time to repeat,
+  // 'resting' — finished recently, 'closed' — not here or not yet.
+  function cityJob(campaign, kind, task) {
+    if (campaign?.chapter !== 'city' || campaign.status !== 'active' || campaign.shifts < 1) return 'closed';
+    if (task && !task.complete) return 'open';
+    const progress = campaign.cityProgress, downtown = progress.district === 'center';
+    if (kind === 'sorting' ? !(downtown && progress.centerIntroSeen) : downtown) return 'closed';
+    const shifts = cityJobShifts(campaign, kind);
+    if (!task) return shifts >= 1 ? 'new' : 'closed';
+    return shifts - (task.doneAt ?? shifts) >= CITY_JOB_INTERVAL ? 'due' : 'resting';
+  }
+  // A task finished at least once; an unfinished repeat never takes that back.
+  function cityJobDone(task) { return !!task && (task.complete === true || task.round >= 1); }
+  function cityJobScene(kind, round, {done = false, departure = false} = {}) {
+    const tail = done ? 'done' : 'intro';
+    if (round >= 1) return 'city_' + kind + '_again_' + (done ? 'done_' : '') + ((round - 1) % CITY_JOB_TALKS[kind] + 1);
+    return kind === 'sorting' && !departure ? 'city_sorting_center_' + tail : 'city_' + kind + '_' + tail;
+  }
+  // null for every other scene.
+  function cityJobOfScene(id) {
+    const found = /^city_(courier|sorting)_(?:(center_)?(intro|done)|again_(done_)?([1-9]))$/.exec(id);
+    if (!found) return null;
+    return {kind:found[1],done:found[3] === 'done' || !!found[4],repeat:!!found[5],
+      departure:found[1] === 'sorting' && !found[2] && !found[5]};
+  }
+  function sortingRepeatLevel(round) { return round >= 1 ? SORTING_REPEAT_LEVELS[(round - 1) % SORTING_REPEAT_LEVELS.length] : null; }
+  function assertCityJob(campaign, kind, task) {
+    const own = key => Object.prototype.hasOwnProperty.call(task, key);
+    if (!task || typeof task !== 'object' || Array.isArray(task) || typeof task.complete !== 'boolean' ||
+        Object.keys(task).some(key => !['complete','checkpoint','round','doneAt','bonus'].includes(key)) ||
+        task.complete === own('checkpoint') || (own('doneAt') && !task.complete) ||
+        (own('bonus') && (!task.complete || !Number.isSafeInteger(task.bonus) || task.bonus < 0 || task.bonus > 1000000000)) ||
+        (own('round') && (!Number.isSafeInteger(task.round) || task.round < 1 || task.round > 1000000)) ||
+        (own('doneAt') && (!Number.isSafeInteger(task.doneAt) || task.doneAt < 0 || task.doneAt > cityJobShifts(campaign, kind))))
+      throw new TypeError('Invalid city task');
+    return task;
+  }
   // Restart uses current cash, never the original chapter balance: repeated
   // failures cannot recover money by restoring a checkpoint. A small safety
   // grant avoids an unplayable negative or tiny balance and is reported as such.
@@ -356,6 +404,7 @@ globalThis.PptCampaign = (() => {
       lastAiTipShift:0,nextAiTipIndex:next.capitalProgress.nextAiTipIndex,branchProgress:emptyCapitalBranches()};
     return { campaign: next, cash: afterPenalty + support, penalty, support, clearedDebt: Math.max(0, -cash) };
   }
-  return Object.freeze({ VERSION, DEFAULTS, CITY_PROMOTION_RATING, CITY_COMPLETION_SHIFTS, CITY_CENTER_SHIFTS, CITY_CENTER_LOCKER_PICKUPS, CAPITAL_RATING, CAPITAL_STREAK, STAFFROOM_INTERVAL, staffRoomUnlockDay, recordStaffRoomPurchase,
-    create, assertCampaign, recordShift, recordCapitalShift, goals, advance, beginCity, beginCityCenter, markCityCenterIntroduction, recordCityLockerPickup, beginCapital, cityBloggerEligible, restart });
+  return Object.freeze({ VERSION, DEFAULTS, CITY_PROMOTION_RATING, CITY_COMPLETION_SHIFTS, CITY_CENTER_SHIFTS, CITY_CENTER_LOCKER_PICKUPS, CITY_JOB_INTERVAL, CAPITAL_RATING, CAPITAL_STREAK, STAFFROOM_INTERVAL, staffRoomUnlockDay, recordStaffRoomPurchase,
+    create, assertCampaign, recordShift, recordCapitalShift, goals, advance, beginCity, beginCityCenter, markCityCenterIntroduction, recordCityLockerPickup, beginCapital, cityBloggerEligible,
+    cityJobShifts, cityJob, cityJobDone, cityJobScene, cityJobOfScene, sortingRepeatLevel, assertCityJob, restart });
 })();

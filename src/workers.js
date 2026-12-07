@@ -161,13 +161,26 @@ function takeInto(w,arr,fromTruck){
     w.carry.push(b);if(b.s===BIG)break;}
   if(w.carry.length>before)workerCue(w,'interact');
 }
+// Waiting positions are beside the unloading bay, away from the shelf fronts.
+// Derive the slot from live staff order so old saves need no migration. Work is
+// still checked every frame: nobody has to reach this spot before taking a job.
+function warehouseWaitHome(w){
+  const people=getRuntime().workers.filter(person=>person.kind==='load'||person.kind==='sort');
+  const index=Math.max(0,people.indexOf(w));
+  const spots=[
+    {x:TRUCK.x-38,y:TRUCK.y},{x:TRUCK.x+TRUCK.w+38,y:TRUCK.y},
+    {x:TRUCK.x-63,y:TRUCK.y+60},{x:TRUCK.x+TRUCK.w+63,y:TRUCK.y+60},
+    {x:TRUCK.x+32,y:TRUCK.y+60},{x:TRUCK.x+TRUCK.w-32,y:TRUCK.y+60}
+  ];
+  return spots[index%spots.length];
+}
 function updSort(w,dt){
   if(dropSpoiledCarry(w))return;
   const sp=wsp(w);
   if(!w.carry.length){
     if(!w.tg||(w.tg.i!=null&&!getState().floor[w.tg.i].length))w.tg=pickFloor(w);
     if(!w.tg&&w.kind==='robot'&&getRuntime().truck&&!getRuntime().truck.dump&&getRuntime().truck.cargo.length)w.tg={truck:true,x:W/2+40,y:TRUCK.y-14};
-    if(!w.tg){const h=w.kind==='robot'?ROBOT_HOME:{x:140+(w.s?w.s.id%5:0)*30,y:368};moveTo(w,h.x,h.y,sp,dt);return;}
+    if(!w.tg){const h=w.kind==='robot'?ROBOT_HOME:warehouseWaitHome(w);moveTo(w,h.x,h.y,sp,dt);return;}
     if(moveTo(w,w.tg.x,w.tg.y,sp,dt)){
       if(w.tg.truck){if(getRuntime().truck&&getRuntime().truck.cargo.length)takeInto(w,getRuntime().truck.cargo,true);}
       else takeInto(w,getState().floor[w.tg.i],false);

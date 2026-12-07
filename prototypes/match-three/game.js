@@ -41,7 +41,8 @@ function prepareTileCache(){
   for(const t of [...TYPES.keys(),RETURN,SPOILED,GOLD,WRAPPED]){const tile=document.createElement('canvas');tile.width=tile.height=224;const g=tile.getContext('2d');if(!g)continue;box(g,t,112,112,224/BODY_EXTENT);tileCache.set(t,tile);}
 }
 let grid=[],level=0,moves=0,normal=0,returns=0,spoiled=0,wrapped=0,selected=-1,highlight=[],busy=false,ended=false,serial=0,down=null,mouse=1,moth=1,tool=null,tutorial=null,completedStages=0;
-let campaignMode=null,campaignPaused=false,currentLang='ru',lastMessageRu='';
+let campaignMode=null,campaignPaused=false,repeatLevel=null,currentLang='ru',lastMessageRu='';
+const AD_MOVES=5;let adOffer='off',adUsed=false,adAsk=false,adWaiting=false;
 const tr=s=>globalThis.PptMatchThreeI18n?.text(s,currentLang)??s;
 // Controlled exercises before each stage, including the initial arrival.
 // Fixtures use the corresponding battle palette, and the same real exchange,
@@ -160,7 +161,7 @@ function draw(tiles=null,omit=new Set(),fx={}){
 }
 function hud(){
   const l=activeGoals(),s=exercise(),locked=busy||!!down||campaignPaused,finished=ended||trainingDone();
-  $('moves').textContent=tutorial?'∞':moves;$('phase').textContent=tr(tutorial?'ТРЕНИРОВКА':'БОЕВАЯ ПАРТИЯ');$('stageName').textContent=tr(LEVELS[level].name);
+  $('moves').textContent=tutorial?'∞':moves;$('phase').textContent=tr(tutorial?'ТРЕНИРОВКА':'БОЕВАЯ ПАРТИЯ');$('stageName').textContent=tr(repeatLevel===0?'Большая партия':LEVELS[level].name);
   document.querySelector?.('.arcade')?.classList?.toggle?.('is-training',!!tutorial);
   for(const [counter,id,amount,total] of [['normal','normalGoal',normal,l.count],['returns','retGoal',returns,l.returns],['spoiled','badGoal',spoiled,l.spoiled],['wrapped','wrapGoal',wrapped,l.wrapped]]){
     $(counter).textContent=`${Math.min(amount,total)}/${total}`;$(id).hidden=!total;$(id).classList?.toggle?.('done',total>0&&amount>=total);
@@ -172,11 +173,42 @@ function hud(){
   $('tutorialPanel').hidden=!tutorial;$('tutorialAction').hidden=!trainingDone();$('tutorialAction').disabled=locked;$('tutorialAction').classList?.toggle?.('tutorial-focus',trainingDone()&&!locked);$('tutorialSkip').hidden=!tutorial;$('tutorialSkip').disabled=locked;
   if(s){const length=TRAINING[tutorial.level].length;$('tutorialStep').textContent=tr(`Шаг ${tutorial.step+1} из ${length}`);$('tutorialTitle').textContent=(trainingDone()?'✓ ':'')+tr(s.title);$('tutorialText').textContent=tr(trainingDone()?s.success:busy&&s.tool&&!(s.tool==='mouse'?mouse:moth)?'Смотри, как помощник освобождает клетку, а коробки падают.':tool===s.tool&&s.chosen?s.chosen:s.text);$('tutorialAction').textContent=tr(tutorial.step===length-1?'Начать боевую партию':'Далее');}
   document.querySelectorAll('[data-level]').forEach(b=>{b.setAttribute('aria-pressed',String(Number(b.dataset.level)===level));b.disabled=locked||!!campaignMode;});
-  $('restart').disabled=campaignPaused||!!campaignMode&&ended&&won();$('retry').disabled=campaignPaused||!!campaignMode&&ended&&won();$('next').disabled=campaignPaused;
+  $('restart').disabled=campaignPaused||adWaiting||!!campaignMode&&ended&&won();$('retry').disabled=campaignPaused||adWaiting||!!campaignMode&&ended&&won();$('next').disabled=campaignPaused;
+  if(!$('adOffer').hidden)$('adOffer').disabled=campaignPaused||!adAsk&&(adWaiting||adOffer!=='ready');
+}
+// VK rewarded advert when a battle round runs out of moves: the host reports
+// whether one is ready, the player presses and then agrees, and only an advert
+// VK reports as shown adds the moves. One per round attempt.
+const adOffered=()=>!!campaignMode?.onAd&&ended&&!won()&&!tutorial&&moves===0&&!adUsed&&(adWaiting||['ready','showing'].includes(adOffer));
+function renderAd(){
+  const offered=adOffered(),ad=$('adOffer');if(!offered)adAsk=false;
+  ad.hidden=!offered;$('adNo').hidden=!adAsk;
+  if(!offered)return;
+  ad.classList?.toggle?.('ad',!adAsk);ad.classList?.toggle?.('gold',adAsk);
+  if(adAsk){
+    $('resultTitle').textContent=tr('Посмотреть рекламу?');$('resultText').textContent=tr('За просмотр рекламы вы получите 5 ходов, и партия продолжится.');
+    ad.textContent=tr('Смотреть');$('next').hidden=$('retry').hidden=true;
+  }else ad.textContent=tr(adWaiting||adOffer==='showing'?'Реклама загружается…':'▶ Смотреть рекламу: +5 ходов');
+  ad.disabled=campaignPaused||!adAsk&&(adWaiting||adOffer!=='ready');
+}
+function setCampaignAd(state){
+  const next=['ready','showing','none','checking','unavailable'].includes(state)?state:'off';
+  if(next===adOffer)return;adOffer=next;if(ended)showResult();
+}
+// The host answers every request; true only when VK reported the advert shown.
+function campaignAdResult(shown){
+  if(!adWaiting)return;adWaiting=false;
+  if(shown===true&&ended&&!won()&&!tutorial&&moves===0){
+    moves=Math.min(AD_MOVES,LEVELS[level].moves);ended=false;adUsed=true;adAsk=false;$('overlay').hidden=true;
+    // The last cascade may have left no swap; the round goes on with a playable board.
+    if(!M.hint(grid)){const next=M.reshuffle(grid,LEVELS[level].types,Math.random);if(next)grid=next;else{const l=LEVELS[level];grid=M.fillGrid({...l,returns:l.returns-returns,spoiled:l.spoiled-spoiled,wrapped:l.wrapped-wrapped},Math.random);}}
+    message('Ещё 5 ходов — продолжай!');hud();draw();notifyCheckpoint();return;
+  }
+  if(ended)showResult();else hud();
 }
 const message=s=>{lastMessageRu=s;$('message').textContent=tr(s);};const won=()=>normal>=LEVELS[level].count&&returns>=LEVELS[level].returns&&spoiled>=LEVELS[level].spoiled&&wrapped>=LEVELS[level].wrapped;
 const remainingGoals=()=>{const l=activeGoals();return {count:Math.max(0,l.count-normal),returns:Math.max(0,l.returns-returns),spoiled:Math.max(0,l.spoiled-spoiled),wrapped:Math.max(0,l.wrapped-wrapped)};};
-function resetRun(n){serial++;const gesture=down;down=null;releaseCapture(gesture);canvas.style.cursor='grab';level=n;moves=LEVELS[level].moves;normal=returns=spoiled=wrapped=0;mouse=moth=1;tool=null;selected=-1;highlight=[];busy=ended=false;$('overlay').hidden=true;}
+function resetRun(n){serial++;const gesture=down;down=null;releaseCapture(gesture);canvas.style.cursor='grab';level=n;moves=LEVELS[level].moves;normal=returns=spoiled=wrapped=0;mouse=moth=1;tool=null;selected=-1;highlight=[];busy=ended=false;adUsed=adAsk=adWaiting=false;$('overlay').hidden=true;}
 const battleIntro=()=>level===0?'Собери три одинаковые коробки по цвету и фигуре.':level===1?'Опусти все возвраты до нижней границы, освобождая путь.':'Спускай возвраты и убирай препятствия.';
 function start(n){if(campaignMode&&n!==completedStages)return false;if(!campaignMode)completedStages=n;resetRun(n);tutorial=null;grid=M.fillGrid(LEVELS[level],Math.random);message(battleIntro());hud();draw();notifyCheckpoint();}
 function startTutorial(n=level,step=0,continuation=null){
@@ -257,7 +289,7 @@ async function attempt(a,b,from=0){
   settledAction(token,good,before);
 }
 async function useTool(k){if(busy||down||ended||campaignPaused||trainingDone()||!tool)return;const good=trainingTool(tool,k)&&(tool==='mouse'&&mouse>0&&M.isNormal(grid[k])||tool==='moth'&&moth>0&&[SPOILED,WRAPPED].includes(grid[k]));if(!good){message(tutorial?trainingHint():tool==='mouse'?'Выбери обычную коробку.':'Выбери испорченную или связанную коробку.');return;}const before=specialCounts();if(tool==='mouse')mouse--;else moth--;tool=null;canvas.style.cursor='grab';selected=-1;highlight=[];busy=true;hud();const token=serial;await resolveBoard(token,[k]);settledAction(token,true,before);}
-function showResult(){const victory=won();$('resultTitle').textContent=tr(victory?['Партия отправлена!','Все возвраты отправлены!','Завал разобран!'][level]:'Ходы закончились');$('resultText').textContent=tr(victory?`${level===0?'Посылки готовы к отправке.':'Все задания выполнены.'} Осталось ходов: ${moves}.`:'Попробуй ещё раз — выбирай комбинации ближе к нижнему ряду.');$('next').hidden=!victory||level===LEVELS.length-1;$('retry').hidden=!!campaignMode&&victory;$('overlay').hidden=false;}
+function showResult(){const victory=won();$('resultTitle').textContent=tr(victory?['Партия отправлена!','Все возвраты отправлены!','Завал разобран!'][level]:'Ходы закончились');$('resultText').textContent=tr(victory?`${level===0?'Посылки готовы к отправке.':'Все задания выполнены.'} Осталось ходов: ${moves}.`:'Попробуй ещё раз — выбирай комбинации ближе к нижнему ряду.');$('next').hidden=!victory||level===LEVELS.length-1||repeatLevel!==null;$('retry').hidden=!!campaignMode&&victory;renderAd();$('overlay').hidden=false;}
 function finish(){ended=true;const victory=won();if(victory&&completedStages===level)completedStages=level+1;hud();showResult();draw();const state=notifyCheckpoint();if(victory&&state)campaignMode?.onStageComplete?.(level,state);}
 function copyContinuation(value){return value?{grid:value.grid.slice(),pair:value.pair.slice(),count:value.count,bonusType:value.bonusType,rngSeed:value.rngSeed}:null;}
 function checkpoint(){if(busy||down||grid.length!==W*H||grid.some(t=>t==null)||M.matches(grid).size)return null;return {v:1,level,completedStages,moves,normal,returns,spoiled,wrapped,mouse,moth,grid:grid.slice(),ended,tutorial:tutorial?{level:tutorial.level,step:tutorial.step,complete:tutorial.complete,rngSeed:tutorial.rng.state(),continuation:copyContinuation(tutorial.continuation)}:null};}
@@ -275,6 +307,8 @@ function restoreCheckpoint(input){
 function setCampaignLanguage(lang){currentLang=lang==='en'?'en':'ru';globalThis.PptMatchThreeI18n?.apply(currentLang);hud();message(lastMessageRu);if(ended)showResult();draw();}
 function setCampaignMode(options){campaignMode=options||null;campaignPaused=!!options?.paused;setCampaignLanguage(options?.lang??currentLang);}
 function setCampaignPaused(paused){campaignPaused=!!paused;let released=false;if(campaignPaused&&down){const gesture=down;down=null;releaseCapture(gesture);selected=-1;highlight=[];canvas.style.cursor=tool?'crosshair':'grab';released=true;}hud();if(!busy)draw();if(released)notifyCheckpoint();}
+// A repeated visit: one battle round of the given level, no lessons and no next round.
+function setCampaignRepeat(n){repeatLevel=n;completedStages=n;document.querySelector?.('.arcade')?.classList?.toggle?.('is-repeat',true);start(n);}
 function exitCampaign(){campaignMode?.onExit?.(checkpoint());}
 function indexAt(e){const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);return x>=0&&x<W&&y>=0&&y<H?y*W+x:-1;}
 function releaseCapture(d){if(!d)return;try{if(!canvas.hasPointerCapture||canvas.hasPointerCapture(d.id))canvas.releasePointerCapture?.(d.id);}catch{/* pointer already ended */}}
@@ -313,12 +347,12 @@ canvas.addEventListener('pointerup',e=>{
 function cancelGesture(e){const d=down;if(!d||d.id!==e.pointerId)return;down=null;releaseCapture(d);canvas.style.cursor=tool?'crosshair':'grab';if(!busy&&!ended)rollbackGesture(d);}
 canvas.addEventListener('pointercancel',cancelGesture);canvas.addEventListener('lostpointercapture',cancelGesture);
 $('hint').onclick=()=>{if(busy||down||ended||campaignPaused||trainingDone())return;selected=-1;if(tutorial){highlight=[];message(trainingHint());}else{highlight=M.hint(grid,remainingGoals())||[];message(highlight.length?'Попробуй поменять выделенные коробки.':'Нет доступных совпадений.');}draw();};
-$('restart').onclick=()=>{if(campaignPaused||campaignMode&&ended&&won())return;tutorial?startTutorial(tutorial.level,tutorial.step,tutorial.continuation):start(level);};$('retry').onclick=()=>{if(!campaignPaused&&!(campaignMode&&ended&&won()))start(level);};$('next').onclick=()=>{if(campaignPaused||campaignMode&&(!ended||!won()||level+1>=LEVELS.length))return;selectLevel(Math.min(level+1,LEVELS.length-1));};document.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{if(!campaignMode)selectLevel(Number(b.dataset.level));});
+$('adOffer').onclick=()=>{if(!adOffered()||adWaiting||campaignPaused)return;if(adAsk){adAsk=false;if(adOffer==='ready'){adWaiting=true;campaignMode.onAd();}showResult();hud();return;}if(adOffer!=='ready')return;adAsk=true;showResult();};$('adNo').onclick=()=>{if(!adAsk)return;adAsk=false;showResult();};$('restart').onclick=()=>{if(campaignPaused||campaignMode&&ended&&won())return;tutorial?startTutorial(tutorial.level,tutorial.step,tutorial.continuation):start(level);};$('retry').onclick=()=>{if(!campaignPaused&&!(campaignMode&&ended&&won()))start(level);};$('next').onclick=()=>{if(campaignPaused||repeatLevel!==null||campaignMode&&(!ended||!won()||level+1>=LEVELS.length))return;selectLevel(Math.min(level+1,LEVELS.length-1));};document.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{if(!campaignMode)selectLevel(Number(b.dataset.level));});
 $('tutorialAction').onclick=advanceTutorial;$('tutorialSkip').onclick=()=>{if(tutorial&&!busy&&!down&&!campaignPaused)start(tutorial.level);};
 function goalIcons(){for(const [id,t] of [['normalIcon',0],['returnIcon',RETURN],['badIcon',SPOILED],['wrapIcon',WRAPPED]]){const g=$(id).getContext('2d');g.clearRect(0,0,56,56);box(g,t,28,28,43);}for(const [id,s] of [['mouseIcon',3],['mothIcon',4]]){const g=$(id).getContext('2d');g.clearRect(0,0,56,56);basementSprite(g,s,28,28,56);}}
 for(const id of ['mouse','moth'])$(id).onclick=()=>{if(busy||down||ended||campaignPaused||trainingDone()||level!==2||exercise()&&exercise().tool!==id||!(id==='mouse'?mouse:moth)||!hasToolTarget(id))return;tool=tool===id?null:id;selected=-1;highlight=[];canvas.style.cursor=tool?'crosshair':'grab';message(tutorial?trainingHint():tool?(id==='mouse'?'Мышка: выбери обычную коробку.':'Моль: выбери испорченную или связанную коробку.'):'Выбери две соседние коробки.');hud();draw();};
 const ready=Promise.all([...imgs,basement].map(i=>i.decode().catch(()=>{}))).then(()=>{prepareTileCache();goalIcons();if(!busy&&!down)draw();});selectLevel(0);
 function gallery(){const c=document.createElement('canvas');c.width=960;c.height=1010;const g=c.getContext('2d');g.fillStyle='#101b27';g.fillRect(0,0,c.width,c.height);const text=(t,x,y,size=18,bold=false,colour='#fff5e7')=>{g.fillStyle=colour;g.font=`${bold?'800 ':'600 '}${size}px Nunito, sans-serif`;g.textAlign='center';g.fillText(tr(t),x,y);};const card=(x,y,w,h)=>{g.beginPath();g.roundRect(x,y,w,h,13);g.fillStyle='#243243';g.fill();g.strokeStyle='#5f6977';g.lineWidth=2;g.stroke();};text('МАГНАТ ПВЗ',480,35,17,true,'#e4bf80');text('Сортировочный центр — игровые элементы',480,72,27,true);const names=['Круг','Квадрат','Треугольник','Звезда'],colors=['Красный','Синий','Жёлтый','Зелёный'];for(let s=0;s<4;s++)text(names[s],260+s*177,115,20,true,'#e4bf80');for(let c1=0;c1<4;c1++){text(colors[c1],87,181+c1*147,20,true);for(let s=0;s<4;s++){const x=180+s*177,y=125+c1*147;card(x,y,160,133);box(g,TYPES.findIndex(t=>t.c===c1&&t.s===s),x+80,y+65,102);}}text('Специальные элементы из игры',480,741,23,true,'#e4bf80');const specs=[[RETURN,'Возврат'],[SPOILED,'Порча'],[WRAPPED,'Связанная'],[GOLD,'Бонусная']];for(let i=0;i<6;i++){const x=10+i*157,y=760;card(x,y,150,208);if(i<4){box(g,specs[i][0],x+75,y+83,115);text(specs[i][1],x+75,y+164,18,true);}else{basementSprite(g,i===4?3:4,x+75,y+83,122);text(i===4?'Мышка':'Моль',x+75,y+164,18,true);}}return c;}
 // Read-only diagnostics and deterministic input for automated prototype checks.
-globalThis.__matchPreview={state:()=>({grid:grid.slice(),level,moves,normal,returns,spoiled,wrapped,mouse,moth,tool,busy,ended,completedStages,tutorial:tutorial?{level:tutorial.level,step:tutorial.step,length:TRAINING[tutorial.level].length,complete:tutorial.complete,pair:exercise().pair??null,targets:exercise().targets.slice(),tool:exercise().tool??null,continuation:copyContinuation(tutorial.continuation)}:null,drag:down?{from:down.k,id:down.id,axis:down.axis,target:down.target,progress:down.progress,moved:down.moved}:null}),hint:()=>tutorial?exercise().pair??null:M.hint(grid,remainingGoals()),attempt:(a,b)=>attempt(a,b),start,selectLevel,ready,gallery,checkpoint,restoreCheckpoint,setCampaignMode,setCampaignPaused,setCampaignLanguage,exitCampaign};
+globalThis.__matchPreview={state:()=>({grid:grid.slice(),level,moves,normal,returns,spoiled,wrapped,mouse,moth,tool,busy,ended,completedStages,tutorial:tutorial?{level:tutorial.level,step:tutorial.step,length:TRAINING[tutorial.level].length,complete:tutorial.complete,pair:exercise().pair??null,targets:exercise().targets.slice(),tool:exercise().tool??null,continuation:copyContinuation(tutorial.continuation)}:null,drag:down?{from:down.k,id:down.id,axis:down.axis,target:down.target,progress:down.progress,moved:down.moved}:null}),hint:()=>tutorial?exercise().pair??null:M.hint(grid,remainingGoals()),attempt:(a,b)=>attempt(a,b),start,selectLevel,ready,gallery,checkpoint,restoreCheckpoint,setCampaignMode,setCampaignRepeat,setCampaignPaused,setCampaignLanguage,setCampaignAd,campaignAdResult,exitCampaign};
 })();

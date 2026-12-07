@@ -57,8 +57,16 @@
     return s;
   }
   function complete(raw){const s=validate(raw);return s.tutorial===null&&s.level===LEVELS.length-1&&s.ended&&won(s)&&s.completedStages===LEVELS.length;}
-  function transition(previous,next){
+  // A repeated visit is one battle round of a chosen level, without lessons.
+  function repeatRound(s,level){if(s.level!==level||s.tutorial!==null)fail('repeat round');return s;}
+  function repeatComplete(raw,level){const s=repeatRound(validate(raw),level);return s.ended&&won(s)&&s.completedStages===level+1;}
+  function transition(previous,next,repeat=null){
     const n=validate(next);
+    if(repeat!==null){
+      repeatRound(n,repeat);
+      if(previous!=null){const p=repeatRound(validate(previous),repeat);if(p.completedStages>p.level&&JSON.stringify(p)!==JSON.stringify(n))fail('already won stage');}
+      return n;
+    }
     if(previous==null){if(n.level!==0||n.completedStages!==0)fail('initial stage');return n;}
     const p=validate(previous);
     if(n.level===p.level){
@@ -69,5 +77,5 @@
     if(n.level!==p.level+1||p.completedStages!==n.level||n.completedStages!==n.level||!p.ended||!won(p)||p.tutorial!==null||n.tutorial?.step!==0)fail('stage jump');
     return n;
   }
-  const api=Object.freeze({validate,complete,transition});root.PptMatchThreeCheckpoint=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  const api=Object.freeze({validate,complete,repeatComplete,transition});root.PptMatchThreeCheckpoint=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(globalThis);

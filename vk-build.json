@@ -1,14 +1,14 @@
 {
-  "release": "20261125T090823Z",
-  "createdAt": "2026-11-25T12:08:16.447Z",
+  "release": "20261207T074548Z",
+  "createdAt": "2026-12-07T07:46:28.801Z",
   "vkBridge": {
     "version": "3.0.2",
     "file": "vendor/vk-bridge-3.0.2/browser.min.js",
     "sha256": "827ba6f457cd9e73519b58b2c66564caf138645202f1bba37dca0b567f601bb4"
   },
-  "indexHtmlSha256": "494e3e414c271907f5f1bd1fe81f31e6625149a07d8324e8f101aca31fd2cb9b",
+  "indexHtmlSha256": "7499d4e6fe95d19d33f54893a27e7ab5496b7f6905f8f77d4ead9bf2597cd02b",
   "totals": {
-    "files": 566,
-    "bytes": 106387162
+    "files": 598,
+    "bytes": 112894034
   }
 }

@@ -56,6 +56,11 @@
   let audio=null,muted=false;
   const audioPrefs={musicMuted:query.get('musicMuted')==='1',sfxMuted:query.get('sfxMuted')==='1',musicVolume:query.has('musicVolume')?Math.max(0,Math.min(1,Number(query.get('musicVolume'))||0)):.3,sfxVolume:query.has('sfxVolume')?Math.max(0,Math.min(1,Number(query.get('sfxVolume'))||0)):.55};
   let externalHold=false;
+  // VK rewarded advert after a lost episode: the host reports whether one is
+  // ready, the player presses and then agrees, and only an advert VK reports as
+  // shown brings AD_LIVES lives on the very spot. One per attempt.
+  const AD_LIVES=3;
+  let adOffer='off',adUsed=false,adAsk=false,adWaiting=false;
   const ready=image=>image.complete&&image.naturalWidth>0;
   const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   const inSafe=p=>p.x>safe.x+5&&p.x<safe.x+safe.w-5&&p.y>safe.y+5&&p.y<safe.y+safe.h-5;
@@ -146,7 +151,7 @@
       stolen:null,stealTime:0,rest:0,state:kind==='mimic'?'sleeping':'active',wake:0,activeFor:0,targetId:null,fleeing:false};
   }
   function reset(){
-    elapsed=score=cooldown=shield=effect=notice=0;
+    elapsed=score=cooldown=shield=effect=notice=0;adUsed=adAsk=adWaiting=false;
     lives=MAX_LIVES;
     flashAt=null;lastFlashHits=[];
     player={...origin,carry:null,facing:'front',moving:false,flip:false};
@@ -224,6 +229,7 @@
     el('restart').hidden=!canRestart;el('restart').textContent=status==='won'?L('Повторить эпизод','Replay episode'):L('Начать заново','Restart');el('overlay').hidden=false;
     el('help-option').hidden=!showInstructions&&status!=='lost';
     el('help-toggle').checked=help;
+    el('ad').hidden=el('ad-no').hidden=true;el('primary').hidden=false;el('primary').disabled=el('skip').disabled=false;el('skip').hidden=!campaignMode;
   }
   function start(newRun=false){
     if(externalHold||restorePending)return;
@@ -249,8 +255,39 @@
     status='lost';route=[];followId=null;keys.clear();effect=0;
     el('time').textContent=formatTime(elapsed);el('pause').disabled=true;el('flash').disabled=true;
     hud(L('Жизни закончились','No lives left'));
-    overlay(L('Жизни закончились','No lives left'),L('Спасено '+score+' из '+targetCount+' посылок. Повтори этот эпизод с пятью жизнями.','Saved '+score+' of '+targetCount+' parcels. Retry with five lives.'),L('Повторить эпизод','Retry episode'));
+    lostPanel();
     if(persist)checkpoint();
+  }
+  function lostPanel(){
+    overlay(L('Жизни закончились','No lives left'),L('Спасено '+score+' из '+targetCount+' посылок. Повтори этот эпизод с пятью жизнями.','Saved '+score+' of '+targetCount+' parcels. Retry with five lives.'),L('Повторить эпизод','Retry episode'));
+    renderAd();
+  }
+  const adOffered=()=>campaignMode&&status==='lost'&&!adUsed&&(adWaiting||['ready','showing'].includes(adOffer));
+  function renderAd(){
+    const button=el('ad'),offered=adOffered();if(!offered)adAsk=false;
+    button.hidden=!offered;el('ad-no').hidden=!adAsk;el('ad-no').textContent=L('Не сейчас','Not now');el('primary').hidden=adAsk;el('skip').hidden=!campaignMode||adAsk;
+    el('primary').disabled=el('skip').disabled=adWaiting;
+    if(!offered)return;
+    if(adAsk){
+      el('overlayTitle').textContent=L('Посмотреть рекламу?','Watch an ad?');
+      el('overlayText').textContent=L('За просмотр рекламы вы получите 3 жизни, и эпизод продолжится с этого места.','Watch an ad to get 3 lives and continue the episode from this spot.');
+      el('help-option').hidden=true;button.textContent=L('Смотреть','Watch');button.disabled=false;return;
+    }
+    button.textContent=adWaiting||adOffer==='showing'?L('Реклама загружается…','Loading the ad…'):L('▶ Смотреть рекламу: +3 жизни','▶ Watch an ad: +3 lives');
+    button.disabled=adWaiting||adOffer!=='ready'||externalHold;
+  }
+  function setAdOffer(state){
+    const next=['ready','showing','none','checking','unavailable'].includes(state)?state:'off';
+    if(next===adOffer)return;adOffer=next;if(status==='lost')adAsk?renderAd():lostPanel();
+  }
+  // The host answers every request; true only when VK reported the advert shown.
+  function adResult(shown){
+    if(!adWaiting)return;adWaiting=false;
+    if(shown!==true||status!=='lost'){if(status==='lost')lostPanel();return;}
+    lives=AD_LIVES;adUsed=true;adAsk=false;shield=3;route=[];followId=null;keys.clear();status='paused';
+    el('pause').disabled=false;el('pause').textContent='▶';el('flash').disabled=cooldown>0;
+    overlay(L('Продолжим?','Continue?'),L('Ещё 3 жизни — эпизод продолжится с этого места.','3 more lives — the episode continues from this spot.'),L('Продолжить','Continue'),false,true);
+    renderAd();hud(L('Ещё 3 жизни!','3 more lives!'));checkpoint();
   }
   function formatTime(seconds){
     const n=Math.floor(seconds);return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
@@ -680,6 +717,8 @@
   if(campaignMode)window.addEventListener('message',event=>{
     if(event.source!==globalThis.parent||event.origin!==location.origin)return;
     if(event.data?.type==='ppt-town-basement-restore')restoreCheckpoint(event.data.data);
+    else if(event.data?.type==='ppt-town-basement-ad-state')setAdOffer(event.data.ad);
+    else if(event.data?.type==='ppt-town-basement-ad-result'&&event.data.episode===episode&&typeof event.data.shown==='boolean')adResult(event.data.shown);
     else if(event.data?.type==='ppt-town-basement-hold'){externalHold=event.data.hold===true;if(externalHold&&status==='play')pause();music();}
   });
   el('primary').addEventListener('click',()=>{
@@ -689,7 +728,15 @@
       else selectEpisode(episode+1);
     }else start(status==='lost');
   });
+  el('ad').addEventListener('click',()=>{
+    if(!adOffered()||adWaiting)return;
+    if(adAsk){adAsk=false;if(adOffer==='ready'&&!externalHold){adWaiting=true;globalThis.parent.postMessage({type:'ppt-town-basement-ad',episode},location.origin);}lostPanel();return;}
+    if(adOffer!=='ready'||externalHold)return;adAsk=true;renderAd();
+  });
+  el('ad-no').addEventListener('click',()=>{if(!adAsk)return;adAsk=false;lostPanel();});
   el('restart').addEventListener('click',()=>start(true));el('pause').addEventListener('click',pause);el('flash').addEventListener('click',useFlash);
+  el('skip').hidden=!campaignMode;el('skip').textContent=lang==='en'?'Skip the minigame':'Пропустить мини-игру';
+  el('skip').addEventListener('click',()=>{if(campaignMode)globalThis.parent.postMessage({type:'ppt-town-basement-skip-request',episode},location.origin);});
   el('episode-picker').addEventListener('click',event=>{
     const button=event.target.closest('button[data-episode]');if(!button)return;
     selectEpisode(Number(button.dataset.episode));

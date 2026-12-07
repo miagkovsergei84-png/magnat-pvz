@@ -45,7 +45,9 @@ globalThis.PptTownUI=(()=>{
   }
   function basementMarkup(episode,lang,prefs,restore=false){const values=new URLSearchParams({campaign:'1',episode:String(episode),lang:lang==='en'?'en':'ru',restore:restore?'1':'0',musicMuted:prefs?.musicMuted?'1':'0',sfxMuted:prefs?.sfxMuted?'1':'0',musicVolume:String(prefs?.musicVolume??.3),sfxVolume:String(prefs?.sfxVolume??.55)});
     const url='prototypes/town-basement/index.html?'+values.toString();
-    return '<iframe class="townBasementFrame" data-restore="'+(restore?'1':'0')+'" title="'+(lang==='ru'?'Расчистка подвала':'Basement cleanup')+'" src="'+url+'" allow="autoplay"></iframe>';
+    const ru=lang==='ru';
+    return '<iframe class="townBasementFrame" data-restore="'+(restore?'1':'0')+'" title="'+(ru?'Расчистка подвала':'Basement cleanup')+'" src="'+url+'" allow="autoplay"></iframe>'+
+      '<div class="basementSkipConfirm" id="basementSkipConfirm" role="dialog" aria-modal="true" aria-label="'+(ru?'Пропустить мини-игру?':'Skip the minigame?')+'" hidden><div><h2>'+(ru?'Пропустить мини-игру?':'Skip the minigame?')+'</h2><p>'+(ru?'Помещение будет расчищено с помощью команды. Можно продолжить историю.':'Your team will clear this room so you can continue the story.')+'</p><button class="btn" data-a="basementStay">'+(ru?'Продолжить игру':'Keep playing')+'</button><button class="btn sec" data-a="basementSkipConfirm">'+(ru?'Пропустить бесплатно':'Skip for free')+'</button></div></div>';
   }
   return Object.freeze({draw,mount,canvas,choicesMarkup,installMarkup,basementMarkup,esc});
 })();
